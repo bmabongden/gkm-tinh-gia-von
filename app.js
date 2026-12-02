@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '2.8';
+const APP_VERSION = '2.9';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -1123,7 +1123,8 @@ function kitsInSession() {
 /** Bộ nhựa theo phiên + dòng xe đang chọn (dùng cho danh sách và nút Trước/Sau) */
 function allKits() {
   const line = S.kitLine || '';
-  const list = kitsInSession().filter(x => !line || x.k.line === line);
+  let list = kitsInSession().filter(x => !line || x.k.line === line);
+  if (window.ndApplyFilter) list = window.ndApplyFilter(list);
   return line ? list : list.sort((a, b) => lineOrder(a.k.line) - lineOrder(b.k.line));
 }
 function renderLineChips() {
@@ -1133,7 +1134,7 @@ function renderLineChips() {
   if (S.kitLine && !cnt[S.kitLine]) S.kitLine = '';
   $('#kitLines').innerHTML = all.length ? [['', `Tất cả (${all.length})`], ...lines.map(l => [l, `${l} (${cnt[l]})`])]
     .map(([v, t]) => `<button class="chip ${v === (S.kitLine || '') ? 'on' : ''}" data-line="${esc(v)}">${esc(t)}</button>`).join('') : '';
-  $$('#kitLines [data-line]').forEach(b => b.onclick = () => { S.kitLine = b.dataset.line; LS.set('kitLine', S.kitLine); renderKits(); window.scrollTo(0, 0); });
+  $$('#kitLines [data-line]').forEach(b => b.onclick = () => { S.kitLine = b.dataset.line; S.ndFilter = null; LS.set('kitLine', S.kitLine); renderKits(); window.scrollTo(0, 0); });
 }
 function renderKitSelects() {
   const ss = $('#kitSessSel'), cur = ss.value;
@@ -1161,6 +1162,7 @@ function renderKits() {
   renderKitSelects();
   const m = makeMatcher($('#kitSearch').value, 5);
   renderLineChips();
+  const ndb = $('#ndBanner'); if (ndb) { ndb.innerHTML = window.ndBanner ? window.ndBanner() : ''; window.ndBind && window.ndBind(ndb); }
   const list = allKits().filter(({ k }) => !m || m(k.name + ' ' + (k.line || ''), k.parts.map(p => p.code)));
   let lastLine = null;
   const grid = $('#kitGrid');

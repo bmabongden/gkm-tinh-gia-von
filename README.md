@@ -57,3 +57,13 @@ Trên máy của nhân viên: vào **⚙️ Cài đặt** → *Máy nhân viên*
 - Anh bấm **🔓 Quản lý** và nhập mật khẩu là dùng đủ chức năng. Bấm **🔒 Khóa** để khóa ngay; app cũng tự khóa sau 15 phút không dùng hoặc khi đóng app.
 - Quên mật khẩu: ở ô nhập bấm *Quên mật khẩu?* rồi nhập mã khôi phục để đặt mật khẩu mới.
 - Lưu ý: bảng giá vốn vẫn nằm trong máy nhân viên; mật khẩu chặn được người dùng bình thường nhưng không chặn được người rành máy tính tự mở dữ liệu trình duyệt.
+
+## Nhận diện xe từ ảnh (📷)
+Ở tab **🏍️ Bộ nhựa**, bấm **📷 Nhận diện xe từ ảnh** để đoán dòng xe và đời xe từ ảnh khách gửi.
+1. Lần đầu bấm, app hỏi tải bộ nhận diện (khoảng 31 MB, cần mạng, chỉ tải 1 lần). Sau đó dùng không cần mạng, không tốn phí.
+2. Đưa ảnh vào: trong Zalo chuột phải vào ảnh → **Sao chép**, rồi bấm **Ctrl+V** trong khung nhận diện. Hoặc kéo thả file ảnh, hoặc bấm vào khung để chọn ảnh.
+3. App hiện dòng xe có khả năng nhất và **5 đời xe gần nhất** kèm ảnh mẫu. Bấm đời đúng: danh sách bộ nhựa lọc ra các bộ (các màu) của đời đó. Bấm **✕ Bỏ lọc** để xem lại tất cả.
+4. Không có đời nào đúng thì bấm **Không có đời nào đúng…** và chọn đời đúng trong danh sách.
+- Mỗi lần anh chọn, app nhớ ảnh đó. Ảnh xe tương tự lần sau sẽ được ưu tiên đời anh đã chọn. Bấm **Xuất ảnh đã xác nhận** (dưới khung nhận diện) để lấy file zip gửi lại, dùng để huấn luyện bản nhận diện mới chính xác hơn.
+- Ảnh chụp cả xe từ bên hông nhận tốt nhất. Ảnh cận một chỗ vỡ thì nên xem cả 5 gợi ý.
+- Khi có bản nhận diện mới, app tự tải phần thay đổi lúc mở (nếu có mạng).
