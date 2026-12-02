@@ -81,7 +81,7 @@ async function selfUpdate(tag) {
   } catch { }
   busy('Đang tải bản mới…');
   try {
-    let files = ['index.html', 'app.js', 'sw.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'gkm.ico', 'tao-bieu-tuong.bat', 'HUONG-DAN.md', 'README.md', 'lib/xlsx.full.min.js', 'lib/jszip.min.js', 'tonkho/gkm-tonkho.ps1', 'tonkho/chay-an.vbs', 'tonkho/cai-dat.bat', 'tonkho/go-cai-dat.bat'];
+    let files = ['index.html', 'app.js', 'nhandien.js', 'sw.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'gkm.ico', 'tao-bieu-tuong.bat', 'HUONG-DAN.md', 'README.md', 'lib/xlsx.full.min.js', 'lib/jszip.min.js', 'tonkho/gkm-tonkho.ps1', 'tonkho/chay-an.vbs', 'tonkho/cai-dat.bat', 'tonkho/go-cai-dat.bat'];
     try {
       const r = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${encodeURIComponent(tag)}?recursive=1`, { cache: 'no-store' });
       if (r.ok) files = (await r.json()).tree.filter(x => x.type === 'blob' && !x.path.startsWith('.')).map(x => x.path);
