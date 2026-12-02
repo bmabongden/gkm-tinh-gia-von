@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '2.9';
+const APP_VERSION = '3.0';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -1353,6 +1353,9 @@ async function newestStockFile(dir) {
 }
 /* ===== Lấy tồn kho tự động qua chương trình GKM Tồn kho (thư mục tonkho, chạy nền trên máy) ===== */
 const TK = 'http://127.0.0.1:47321';
+const TK_MIN = '1.3'; // bản GKM Tồn kho có sửa lỗi cửa sổ đăng nhập bị ẩn
+const TK_OLD_MSG = 'Chương trình GKM Tồn kho trên máy đang là <b>bản cũ</b> (cửa sổ đăng nhập có thể bị ẩn). Vào thư mục app → <b>tonkho</b> → bấm đúp <b>cai-dat.bat</b> một lần để chạy bản mới.';
+const tkOld = p => !!p && newer(TK_MIN, p.version);
 async function tkPing() {
   try { const r = await fetch(TK + '/ping', { cache: 'no-store', signal: AbortSignal.timeout(2500) }); return r.ok ? await r.json() : null; } catch { return null; }
 }
@@ -1373,7 +1376,7 @@ async function openSettings() {
       <button class="btn pri" data-login>🔑 Đăng nhập KiotViet</button>
       <button class="btn" data-switch>🔁 Đổi tài khoản</button>
     </div>
-    <p class="small muted" style="margin:12px 0 0">Bấm nút sẽ mở một cửa sổ Edge <b>riêng</b> (không đụng tới Chrome đang dùng). Đăng nhập xong thì <b>đóng cửa sổ đó</b>, từ sau bấm 📦 Lấy tồn kho là app tự lấy. <i>Đổi tài khoản</i> sẽ đăng xuất tài khoản cũ trong cửa sổ riêng đó rồi mở trang đăng nhập.</p>
+    <p class="small muted" style="margin:12px 0 0">Bấm nút sẽ mở một cửa sổ Edge <b>riêng</b> (không đụng tới Chrome đang dùng). Đăng nhập xong cửa sổ <b>tự ẩn đi</b> (hoặc anh đóng nó cũng được), từ sau bấm 📦 Lấy tồn kho là app tự lấy. <i>Đổi tài khoản</i> sẽ đăng xuất tài khoản cũ trong cửa sổ riêng đó rồi mở trang đăng nhập.</p>
     <hr style="border:0;border-top:1px solid #e2e8f0;margin:16px 0 12px">
     ${staffLocked() ? `<div style="font-weight:700;margin-bottom:8px">👥 Máy nhân viên</div>
     <p class="small muted" style="margin:0 0 8px">Máy này đang ở chế độ nhân viên: chỉ xem bộ nhựa, giá bán và tồn kho.</p>
@@ -1422,7 +1425,7 @@ async function openSettings() {
       const save = () => { const v = cleanShop(inp.value); if (v) { LS.set('kvShop', v); inp.value = v; } else inp.value = kvShop(); };
       inp.onchange = save;
       const ping = await tkPing();
-      st.innerHTML = ping ? '✅ Chương trình GKM Tồn kho đang chạy trên máy này.' : '⚠️ Chương trình GKM Tồn kho <b>chưa chạy</b>. Vào thư mục app → <b>tonkho</b> → bấm đúp <b>cai-dat.bat</b> (cài một lần).';
+      st.innerHTML = ping ? (tkOld(ping) ? '⚠️ ' + TK_OLD_MSG : `✅ Chương trình GKM Tồn kho v${esc(ping.version)} đang chạy trên máy này.`) : '⚠️ Chương trình GKM Tồn kho <b>chưa chạy</b>. Vào thư mục app → <b>tonkho</b> → bấm đúp <b>cai-dat.bat</b> (cài một lần).';
       const run = async (path, msg) => {
         save();
         if (!await tkPing()) return toast('Chương trình GKM Tồn kho chưa chạy. Bấm đúp tonkho\\cai-dat.bat trong thư mục app trước.', 'bad', 6000);
@@ -1432,8 +1435,8 @@ async function openSettings() {
           toast('Không mở được cửa sổ đăng nhập: ' + e.message, 'bad', 6000);
         }
       };
-      $('[data-login]', mb).onclick = () => run('login', `Đã mở cửa sổ KiotViet ${kvShop()}. Đăng nhập xong thì đóng cửa sổ đó.`);
-      $('[data-switch]', mb).onclick = async () => { if (await confirmBox('Đăng xuất tài khoản KiotViet hiện tại trong cửa sổ riêng và đăng nhập tài khoản khác?', 'Đổi tài khoản', false)) run('logout', 'Đã đăng xuất. Đăng nhập tài khoản mới trong cửa sổ vừa mở, xong thì đóng cửa sổ đó.'); };
+      $('[data-login]', mb).onclick = () => run('login', `Đã mở cửa sổ KiotViet ${kvShop()}. Đăng nhập xong cửa sổ sẽ tự ẩn đi.`);
+      $('[data-switch]', mb).onclick = async () => { if (await confirmBox('Đăng xuất tài khoản KiotViet hiện tại trong cửa sổ riêng và đăng nhập tài khoản khác?', 'Đổi tài khoản', false)) run('logout', 'Đã đăng xuất. Đăng nhập tài khoản mới trong cửa sổ vừa mở, xong cửa sổ sẽ tự ẩn đi.'); };
     }
   });
 }
@@ -1446,10 +1449,13 @@ async function stockAuto() {
   if (r.status === 409) {
     busy(null);
     const go = await modal({ title: '🔑 Cần đăng nhập KiotViet', body: `<p style="margin-top:0">Chương trình lấy tồn kho dùng một cửa sổ Edge <b>riêng</b> (không đụng tới Chrome anh đang dùng). Cửa sổ đó chưa đăng nhập KiotViet hoặc đã hết hạn đăng nhập.</p>
-      <p>Bấm <b>Mở cửa sổ đăng nhập</b>, đăng nhập KiotViet <b>${esc(shop)}</b> trong cửa sổ hiện ra (nhớ tích <i>Duy trì đăng nhập</i> nếu có), rồi <b>đóng cửa sổ đó</b> và bấm lại nút Lấy tồn kho. Đổi cửa hàng hoặc tài khoản: vào <b>⚙️ Cài đặt</b>.</p>`,
+      <p>Bấm <b>Mở cửa sổ đăng nhập</b>, đăng nhập KiotViet <b>${esc(shop)}</b> trong cửa sổ hiện ra (nhớ tích <i>Duy trì đăng nhập</i> nếu có), Đăng nhập xong cửa sổ sẽ <b>tự ẩn đi</b>, anh bấm lại nút Lấy tồn kho. Đổi cửa hàng hoặc tài khoản: vào <b>⚙️ Cài đặt</b>.</p>${tkOld(await tkPing()) ? `<p class="small" style="color:#b45309">⚠️ ${TK_OLD_MSG}</p>` : ''}`,
       buttons: [{ text: '⚙️ Cài đặt', value: 'shop' }, { text: 'Mở cửa sổ đăng nhập', value: 'login', cls: 'pri' }] });
     if (go === 'shop') { await openSettings(); return; }
-    if (go === 'login') { try { await fetch(`${TK}/login?shop=${encodeURIComponent(shop)}`, { cache: 'no-store' }); } catch { } }
+    if (go === 'login') {
+      try { await tkCall('login'); toast(`Đã mở cửa sổ đăng nhập KiotViet ${shop}. Đăng nhập xong cửa sổ sẽ tự ẩn, anh bấm lại Lấy tồn kho.`, 'ok', 7000); }
+      catch (e) { toast('Không mở được cửa sổ đăng nhập: ' + e.message, 'bad', 6000); }
+    }
     return;
   }
   if (!r.ok) {

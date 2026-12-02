@@ -4,7 +4,7 @@
 # - Chỉ nhận lệnh từ chính máy này (127.0.0.1), không mở ra mạng ngoài.
 # - Không lưu mật khẩu: anh tự đăng nhập KiotViet một lần trong cửa sổ riêng, Edge riêng tự nhớ.
 $ErrorActionPreference = 'Stop'
-$Version = '1.2'
+$Version = '1.3'
 $Port = 47321
 $DebugPort = 9333
 $Base = Join-Path $env:LOCALAPPDATA 'GKM-TonKho'
@@ -37,19 +37,33 @@ function Get-DebugInfo {
 
 function Products-Url([string]$shop) { return "https://$shop.kiotviet.vn/man/#/Products" }
 
+# Edge riêng còn sót (bị treo hoặc chạy nền) mà không mở cổng điều khiển: tắt đi, nếu không lần bật sau sẽ "nuốt" mất cửa sổ.
+function Stop-StrayBrowser {
+  try {
+    $key = $ProfileDir.ToLower()
+    $ps = Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains($key) }
+    foreach ($p in $ps) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } catch { } }
+    if ($ps) { Log 'Tắt Edge riêng bị treo'; Start-Sleep -Milliseconds 800 }
+  } catch { }
+}
+
 # Bật Edge riêng nếu chưa bật. $visible = $false: cửa sổ nằm ngoài màn hình, anh không thấy.
+# $script:justStarted = $true nếu vừa bật mới.
 function Ensure-Browser([bool]$visible, [string]$url) {
+  $script:justStarted = $false
   $info = Get-DebugInfo
   if ($info) { return $info }
   $exe = Find-Browser
   if (-not $exe) { throw 'Không tìm thấy Edge hoặc Chrome trên máy' }
-  $a = @("--remote-debugging-port=$DebugPort", "--user-data-dir=`"$ProfileDir`"", '--no-first-run', '--no-default-browser-check', '--disable-features=Translate')
-  if ($visible) { $a += '--window-size=1200,860' } else { $a += '--window-position=-2400,-2400'; $a += '--window-size=1280,860' }
+  Stop-StrayBrowser
+  $a = @("--remote-debugging-port=$DebugPort", "--user-data-dir=`"$ProfileDir`"", '--no-first-run', '--no-default-browser-check', '--disable-features=Translate', '--disable-background-mode')
+  if ($visible) { $a += '--window-position=40,20'; $a += '--window-size=1200,820' } else { $a += '--window-position=-2400,-2400'; $a += '--window-size=1280,860' }
   $a += $url
   if ($visible) { Log 'Mở cửa sổ đăng nhập KiotViet' } else { Log 'Bật Edge riêng (ẩn)' }
-  if ($visible) { Start-Process -FilePath $exe -ArgumentList $a | Out-Null }
+  if ($visible) { Start-Process -FilePath $exe -ArgumentList $a -WindowStyle Normal | Out-Null }
   else { Start-Process -FilePath $exe -ArgumentList $a -WindowStyle Minimized | Out-Null }
-  for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 500; $info = Get-DebugInfo; if ($info) { return $info } }
+  for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 500; $info = Get-DebugInfo; if ($info) { $script:justStarted = $true; return $info } }
   throw 'Edge riêng không bật được'
 }
 
@@ -129,6 +143,17 @@ $JS_STATE = @'
   return 'loading';
 })()
 '@
+# Trạng thái cửa sổ đăng nhập: 'login' (đang ở trang đăng nhập), 'ready' (đã vào trang hàng hóa),
+# 'in' (đã vào trang quản lý KiotViet khác, vd Tổng quan), 'loading' (chưa rõ)
+$JS_LOGIN_STATE = @'
+(() => {
+  const vis = e => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+  if (/login|dang-nhap/i.test(location.href) || vis(document.querySelector('input[type=password]'))) return 'login';
+  if (vis(document.querySelector('a.kv2BtnExport'))) return 'ready';
+  if (/\.kiotviet\.vn\/man\//i.test(location.href) && document.readyState === 'complete' && document.querySelectorAll('a,button').length > 20) return 'in';
+  return 'loading';
+})()
+'@
 $JS_EXPORT = "(() => { const a = document.querySelector('a.kv2BtnExport'); if (!a) return false; a.click(); return true; })()"
 $JS_CONFIRM = @'
 (() => {
@@ -195,19 +220,84 @@ function Export-Products([string]$shop) {
   }
 }
 
-# Mở cửa sổ riêng để anh đăng nhập KiotViet (chỉ cần một lần)
+# Đưa cửa sổ chứa tab $targetId ra giữa màn hình, phóng to và đưa lên trên cùng.
+# (Edge riêng thường nằm ngoài màn hình hoặc bị thu nhỏ vì đang chạy ẩn, nên phải kéo về.)
+function Show-Window([string]$targetId) {
+  $w = Cdp-Send 'Browser.getWindowForTarget' @{ targetId = $targetId } $null
+  $wid = $w.windowId
+  Cdp-Send 'Browser.setWindowBounds' @{ windowId = $wid; bounds = @{ windowState = 'normal' } } $null | Out-Null
+  Cdp-Send 'Browser.setWindowBounds' @{ windowId = $wid; bounds = @{ left = 40; top = 20; width = 1200; height = 820 } } $null | Out-Null
+  Cdp-Send 'Browser.setWindowBounds' @{ windowId = $wid; bounds = @{ windowState = 'maximized' } } $null | Out-Null
+  try { Cdp-Send 'Target.activateTarget' @{ targetId = $targetId } $null | Out-Null } catch { }
+  try {
+    $sid = (Cdp-Send 'Target.attachToTarget' @{ targetId = $targetId; flatten = $true } $null).sessionId
+    Cdp-Send 'Page.bringToFront' @{} $sid | Out-Null
+  } catch { }
+}
+# Giấu cửa sổ đi lại (ra ngoài màn hình rồi thu nhỏ) sau khi đăng nhập xong.
+function Hide-Window([string]$targetId) {
+  $w = Cdp-Send 'Browser.getWindowForTarget' @{ targetId = $targetId } $null
+  $wid = $w.windowId
+  Cdp-Send 'Browser.setWindowBounds' @{ windowId = $wid; bounds = @{ windowState = 'normal' } } $null | Out-Null
+  Cdp-Send 'Browser.setWindowBounds' @{ windowId = $wid; bounds = @{ left = -2400; top = -2400; width = 1280; height = 860 } } $null | Out-Null
+  Cdp-Send 'Browser.setWindowBounds' @{ windowId = $wid; bounds = @{ windowState = 'minimized' } } $null | Out-Null
+}
+
+# Mở cửa sổ để anh đăng nhập KiotViet. Không tắt Edge riêng nữa: mở luôn một cửa sổ mới
+# và kéo ra giữa màn hình. Đăng nhập xong chương trình tự giấu cửa sổ đi (xem Watch-Login).
+$script:loginTarget = $null; $script:loginUntil = Get-Date; $script:loginNext = Get-Date; $script:loginSeen = $false; $script:inCount = 0
 function Open-Login([string]$shop, [bool]$fresh) {
+  $url = Products-Url $shop
+  $info = Ensure-Browser $true $url
+  Cdp-Connect $info.webSocketDebuggerUrl
+  try {
+    if ($fresh) { Cdp-Send 'Storage.clearCookies' @{} $null | Out-Null; Log 'Đã đăng xuất KiotViet (xóa cookie hồ sơ riêng)' }
+    $tid = $null
+    if ($script:justStarted) {
+      $pg = @((Cdp-Send 'Target.getTargets' @{} $null).targetInfos | Where-Object { $_.type -eq 'page' })
+      if ($pg.Count) {
+        $tid = $pg[0].targetId
+        if ($fresh) {
+          $sid = (Cdp-Send 'Target.attachToTarget' @{ targetId = $tid; flatten = $true } $null).sessionId
+          Cdp-Send 'Page.navigate' @{ url = $url } $sid | Out-Null
+        }
+      }
+    }
+    if (-not $tid) { $tid = (Cdp-Send 'Target.createTarget' @{ url = $url; newWindow = $true } $null).targetId }
+    Show-Window $tid
+    $script:loginTarget = $tid
+    $script:loginUntil = (Get-Date).AddMinutes(20)
+    $script:loginNext = (Get-Date).AddSeconds(5)
+    $script:loginSeen = $false; $script:inCount = 0
+    Log 'Đã đưa cửa sổ đăng nhập KiotViet ra màn hình'
+  } finally { Cdp-Close }
+}
+
+# Khi đang chờ anh đăng nhập: vài giây xem một lần, thấy đã vào được trang hàng hóa thì giấu cửa sổ đi.
+function Watch-Login {
+  if (-not $script:loginTarget -or (Get-Date) -lt $script:loginNext) { return }
+  $script:loginNext = (Get-Date).AddSeconds(3)
+  if ((Get-Date) -gt $script:loginUntil) { $script:loginTarget = $null; return }
   $info = Get-DebugInfo
-  if ($fresh -and -not $info) { $info = Ensure-Browser $false 'about:blank' }
-  if ($info) {
-    try {
-      Cdp-Connect $info.webSocketDebuggerUrl
-      if ($fresh) { Cdp-Send 'Storage.clearCookies' @{} $null | Out-Null; Log 'Đã đăng xuất KiotViet (xóa cookie hồ sơ riêng)' }
-      Cdp-Send 'Browser.close' @{} $null | Out-Null
-    } catch { } finally { Cdp-Close }
-    for ($i = 0; $i -lt 20 -and (Get-DebugInfo); $i++) { Start-Sleep -Milliseconds 300 }
-  }
-  Ensure-Browser $true (Products-Url $shop) | Out-Null
+  if (-not $info) { $script:loginTarget = $null; return }
+  try {
+    Cdp-Connect $info.webSocketDebuggerUrl
+    $alive = @((Cdp-Send 'Target.getTargets' @{} $null).targetInfos | Where-Object { $_.targetId -eq $script:loginTarget })
+    if (-not $alive.Count) { $script:loginTarget = $null; return }   # anh đã tự đóng cửa sổ
+    $sid = (Cdp-Send 'Target.attachToTarget' @{ targetId = $script:loginTarget; flatten = $true } $null).sessionId
+    $st = 'loading'; try { $st = Eval-In $sid $JS_LOGIN_STATE } catch { }
+    try { Cdp-Send 'Target.detachFromTarget' @{ sessionId = $sid } $null | Out-Null } catch { }
+    if ($st -eq 'login') { $script:loginSeen = $true; $script:inCount = 0 }
+    elseif ($st -eq 'in') { $script:inCount++ } else { $script:inCount = 0 }
+    # Đã vào trang hàng hóa, hoặc vừa đăng nhập xong và đứng ở trang quản lý khác 2 lần liền
+    if ($st -eq 'ready' -or ($script:loginSeen -and $script:inCount -ge 2)) {
+      Hide-Window $script:loginTarget
+      $script:loginTarget = $null
+      Log 'Đã đăng nhập KiotViet, giấu cửa sổ đi'
+    }
+  } catch {
+    Log ('Lỗi khi theo dõi đăng nhập: ' + $_.Exception.Message)
+  } finally { Cdp-Close }
 }
 
 # ---------- Máy chủ nhỏ trên 127.0.0.1 để app gọi ----------
@@ -231,10 +321,37 @@ function Send-Json($stream, [int]$code, $obj) {
 }
 
 $listener = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, $Port)
-try { $listener.Start() } catch { Log 'GKM Tồn kho đã chạy sẵn rồi.'; exit 0 }
+try { $listener.Start() } catch {
+  # Đã có bản đang chạy. Nếu đó là bản cũ thì tắt nó để bản mới này thay vào.
+  $old = $null
+  try { $old = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/ping" -TimeoutSec 3 } catch { }
+  $isOld = $true
+  try { if ($old -and $old.version -and ([version]$old.version -ge [version]$Version)) { $isOld = $false } } catch { }
+  if (-not $isOld) { Log 'GKM Tồn kho đã chạy sẵn rồi.'; exit 0 }
+  Log ('Thay bản cũ ' + $(if ($old) { $old.version } else { '?' }) + " bằng bản $Version")
+  try {
+    $pids = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    foreach ($p in $pids) {
+      $pr = Get-Process -Id $p -ErrorAction SilentlyContinue
+      if ($pr -and $p -ne $PID -and $pr.ProcessName -match '^(powershell|pwsh)$') { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }
+    }
+  } catch { }
+  $ok = $false
+  for ($i = 0; $i -lt 10 -and -not $ok; $i++) {
+    Start-Sleep -Milliseconds 500
+    try { $listener = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, $Port); $listener.Start(); $ok = $true } catch { }
+  }
+  if (-not $ok) { Log 'Không thay được bản cũ đang chạy. Khởi động lại máy để dùng bản mới.'; exit 0 }
+}
 Log "GKM Tồn kho v$Version đang chạy ở http://127.0.0.1:$Port"
 
 while ($true) {
+  # Chưa có yêu cầu nào thì tranh thủ xem anh đăng nhập xong chưa
+  if (-not $listener.Pending()) {
+    Watch-Login
+    Start-Sleep -Milliseconds 300
+    continue
+  }
   $client = $listener.AcceptTcpClient()
   try {
     $client.ReceiveTimeout = 5000
@@ -249,7 +366,7 @@ while ($true) {
     $shop = ''
     if ($target -match '[?&]shop=([A-Za-z0-9-]{2,60})(&|$)') { $shop = $Matches[1].ToLower() }
     if ($method -eq 'OPTIONS') { Send-Resp $stream 204 $null $null $null; continue }
-    if ($pathOnly -eq '/ping') { Send-Json $stream 200 @{ ok = $true; version = $Version; browser = [bool](Find-Browser) }; continue }
+    if ($pathOnly -eq '/ping') { Send-Json $stream 200 @{ ok = $true; version = $Version; browser = [bool](Find-Browser); waitingLogin = [bool]$script:loginTarget }; continue }
     if (-not $shop) { Send-Json $stream 400 @{ error = 'bad_shop'; message = 'Tên cửa hàng KiotViet không hợp lệ' }; continue }
     try {
       if ($pathOnly -eq '/login') { Open-Login $shop $false; Send-Json $stream 200 @{ ok = $true } }

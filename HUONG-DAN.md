@@ -42,6 +42,8 @@ Trong chi tiết bộ nhựa, bấm **🖨️ In phiếu nhặt hàng** để in
 ## Bảng giá & tồn kho KiotViet (một nút)
 Nút **📦 Lấy bảng giá & tồn kho KiotViet** (nút cam trên cùng, cạnh nút Làm mới) tự vào KiotViet xuất danh sách hàng hóa, rồi cùng lúc: cập nhật tồn kho, và **thay bảng giá vốn hóa đơn mặc định** bằng giá vốn, giá bán, tên hàng mới nhất. Không cần nhập tay bảng giá hóa đơn nữa. Anh chỉ tự nhập **bảng bộ nhựa** và **bảng giá Honda** (bảng giá vốn bộ nhựa).
 
+Khi KiotViet hết hạn đăng nhập, app hiện nút **Mở cửa sổ đăng nhập**: cửa sổ Edge riêng hiện ra giữa màn hình (phóng to), anh đăng nhập, xong cửa sổ **tự ẩn đi** và chương trình chạy ẩn lại như cũ. Nếu ⚙️ Cài đặt báo GKM Tồn kho là *bản cũ*, bấm đúp `tonkho\cai-dat.bat` một lần để chạy bản mới.
+
 Tên chi tiết trong bộ nhựa lấy theo tên hàng trên KiotViet; mã nào KiotViet không có mới dùng tên trong file bộ nhựa.
 
 ## Cập nhật bảng giá vốn bộ nhựa
