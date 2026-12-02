@@ -1,0 +1,21 @@
+{
+ "version": "2",
+ "files": {
+  "ortjs": "ort.wasm.bundle.min.mjs",
+  "wasm": "ort-wasm-simd-threaded.wasm",
+  "model": "model.onnx",
+  "classes": "classes.json"
+ },
+ "sizes": {
+  "ortjs": 77024,
+  "wasm": 14848852,
+  "model": 16799849,
+  "classes": 1091637
+ },
+ "hash": {
+  "ortjs": "c4cde797c5d8",
+  "wasm": "b8178b4acd15",
+  "model": "f7fc04a42fdd",
+  "classes": "a5a318d3f42c"
+ }
+}
