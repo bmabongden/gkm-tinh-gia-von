@@ -3,6 +3,13 @@
    "nhandien-model" của kho GitHub rồi lưu trong IndexedDB, lần sau dùng không cần mạng. */
 (() => {
   const MODEL_BASE = `https://raw.githubusercontent.com/${REPO}/nhandien-model/`;
+  // Nguồn dự phòng khi mạng ở máy chặn raw.githubusercontent.com
+  const API_BASE = `https://api.github.com/repos/${REPO}/contents/`;
+  const sources = name => [
+    [MODEL_BASE + name, {}],
+    [API_BASE + name + '?ref=nhandien-model', { headers: { Accept: 'application/vnd.github.raw' } }],
+  ];
+  let lastNetErr = '';
   const SIZE = 224, MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
 
   /* ---------- IndexedDB riêng: files (mô hình) + samples (ảnh đã xác nhận) ---------- */
@@ -23,9 +30,16 @@
   const norm = s => String(s || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 
   /* ---------- tải / cập nhật mô hình ---------- */
+  async function fetchOk(name, extra = {}) {
+    let err;
+    for (const [url, opt] of sources(name)) {
+      try { const r = await fetch(url, { cache: 'no-store', ...opt, ...extra }); if (r.ok) return r; err = new Error(name + ' HTTP ' + r.status); }
+      catch (e) { err = e; }
+    }
+    throw err;
+  }
   async function fetchBuf(name, onPct) {
-    const r = await fetch(MODEL_BASE + name, { cache: 'no-store' });
-    if (!r.ok) throw new Error(name + ' HTTP ' + r.status);
+    const r = await fetchOk(name);
     const total = +r.headers.get('content-length') || 0;
     if (!r.body || !total) return r.arrayBuffer();
     const rd = r.body.getReader(), parts = []; let got = 0;
@@ -33,12 +47,11 @@
     const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out.buffer;
   }
   async function remoteManifest() {
-    if (!navigator.onLine) return null;
-    try {
-      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 10000);
-      const r = await fetch(MODEL_BASE + 'manifest.json', { cache: 'no-store', signal: ac.signal }).finally(() => clearTimeout(to));
-      return r.ok ? await r.json() : null;
-    } catch { return null; }
+    if (!navigator.onLine) { lastNetErr = 'máy đang mất mạng'; return null; }
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
+    try { const r = await fetchOk('manifest.json', { signal: ac.signal }); lastNetErr = ''; return await r.json(); }
+    catch (e) { lastNetErr = e.name === 'AbortError' ? 'quá 15 giây không có phản hồi' : (e.message || String(e)); return null; }
+    finally { clearTimeout(to); }
   }
   let _dl = null; // chỉ tải 1 lần tại một thời điểm
   /** Tải các file mô hình đã đổi. silent=true: tải ngầm, không che màn hình */
@@ -225,7 +238,8 @@
       <div class="nd-drop" data-drop tabindex="0">📷 <b>Dán ảnh (Ctrl+V)</b>, kéo thả ảnh vào đây, hoặc bấm để chọn ảnh<div class="small muted">Ảnh khách gửi qua Zalo: chuột phải vào ảnh → Sao chép, rồi Ctrl+V ở đây</div></div>
       <div data-res></div>
       <div class="small muted" style="margin-top:10px">Bộ nhận diện bản ${esc(String(CLASSES.version))} · ${CLASSES.classes.length} đời xe · ${nSm} ảnh anh đã xác nhận
-        ${nSm ? ' · <a href="#" data-exp>Xuất ảnh đã xác nhận</a>' : ''}</div>`;
+        ${nSm ? ' · <a href="#" data-exp>Xuất ảnh đã xác nhận</a>' : ''} · <a href="#" data-chk>Kiểm tra bản mới</a>
+        ${lastNetErr ? `<div style="color:var(--bad)">Chưa kiểm tra được bản mới (${esc(lastNetErr)}). Máy cần vào được github.com.</div>` : ''}</div>`;
     let curRes = null, curImg = null, curUrl = null, runId = 0, open = true;
     const setUrl = u => { if (curUrl) URL.revokeObjectURL(curUrl); curUrl = u; };
     const run = async blob => {
@@ -297,6 +311,19 @@
     };
     document.addEventListener('paste', onPaste);
     const ex = $('[data-exp]', body); if (ex) ex.onclick = e => { e.preventDefault(); exportSamples(); };
+    $('[data-chk]', body).onclick = async e => {
+      e.preventDefault();
+      busy('Đang kiểm tra bản nhận diện mới…');
+      const local = await fget('manifest'), remote = await remoteManifest();
+      busy(null);
+      if (!remote) return toast(`Không kết nối được máy chủ bộ nhận diện (${lastNetErr}). Máy cần vào được github.com.`, 'bad', 8000);
+      if (local && String(remote.version) === String(local.version)) return toast(`Máy đang dùng bản mới nhất (bản ${local.version}).`, 'ok', 4000);
+      try {
+        const m = await download(local, remote, false); busy(null);
+        const x = $('.modal-bg [data-x]'); if (x) x.click();
+        toast(`Đã cập nhật bộ nhận diện lên bản ${m.version}. Anh bấm nhận diện lại để dùng.`, 'ok', 6000);
+      } catch (err) { busy(null); toast('Tải bộ nhận diện chưa xong: ' + err.message, 'bad', 7000); }
+    };
     try { await pr; } finally { open = false; hideZoom(); document.removeEventListener('paste', onPaste); setUrl(null); }
   }
 
