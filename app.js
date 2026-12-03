@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '3.1';
+const APP_VERSION = '3.2';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -1207,6 +1207,8 @@ function curKit() {
   return { s, k: s.kits.find(x => x.id === S.kitView.kId) };
 }
 async function saveKit(s) { try { await DB.put('kits', s); } catch (e) { toast('Lỗi lưu: ' + e.message, 'bad'); } }
+/** Thùng đồ (khoang chứa đồ, mã Honda 81250…): khách ít khi thay nên cần nhắc khi báo giá cả bộ */
+const isTrunkCode = code => /^6?81250/.test(looseCode(code || ''));
 function renderKitDetail() {
   const ck = curKit(); if (!ck || !ck.k) { closeKit(); return; }
   const { s, k } = ck;
@@ -1237,7 +1239,7 @@ function renderKitDetail() {
   $('#kdTable').innerHTML = `<thead><tr><th class="n">#</th><th>Mã hàng</th><th>Tên chi tiết</th><th class="n">SL</th>${loadStock() ? '<th class="n" title="Tồn kho KiotViet">Tồn</th>' : ''}<th class="n costcol">Giá vốn</th><th class="n costcol">Thành tiền (vốn)</th><th class="n ${sc}">Giá bán</th><th class="n ${sc}">Thành tiền (bán)</th><th class="costcol"></th><th class="costcol"></th></tr></thead>
   <tbody>${c.rows.map(r => `<tr class="${r.cost == null ? 'miss' : r.from === 'manual' ? 'manual' : ''}">
     <td class="n muted">${r.i + 1}</td>
-    <td class="code">${esc(r.p.code)}${added.has(r.p.id) ? ' <span class="tag info costcol">mới thêm</span>' : ''}</td>
+    <td class="code">${esc(r.p.code)}${added.has(r.p.id) ? ' <span class="tag info costcol">mới thêm</span>' : ''}${isTrunkCode(r.p.code) ? ' <span class="tag warn">thùng đồ</span>' : ''}</td>
     <td>${esc(r.name)}</td>
     <td class="n"><span class="sellcol">${fmtQ(r.p.qty)}</span><input class="qty costcol" data-q="${r.i}" value="${fmtQ(r.p.qty)}"></td>
     ${loadStock() ? `<td class="n">${stockCell(r)}</td>` : ''}
@@ -1258,6 +1260,14 @@ function renderKitDetail() {
   $$('#kdTable [data-del]').forEach(b => b.onclick = async () => {
     k.parts.splice(+b.dataset.del, 1); await saveKit(s); renderKitDetail(); toast('Đã bớt 1 món');
   });
+  const trunk = c.rows.filter(r => isTrunkCode(r.p.code));
+  const tAmt = trunk.reduce((a, r) => a + (r.amount || 0), 0);
+  $('#kdTrunk').innerHTML = trunk.length ? `<div class="notice">⚠️ <b>Bộ này có thùng đồ</b> (${trunk.map(r => `<span class="code">${esc(r.p.code)}</span>`).join(', ')}). Thùng đồ khách ít khi thay, anh hỏi khách có cần không trước khi báo giá cả bộ.<span class="costcol">${trunk.every(r => r.cost != null) && c.total ? ` Giá vốn thùng đồ ${fmt(tAmt)}, bỏ thùng đồ thì tổng vốn còn <b>${fmt(c.total - tAmt)}</b>.` : ''} <button class="btn sm" data-trunk>Bớt thùng đồ khỏi bộ</button></span></div>` : '';
+  const tb = $('#kdTrunk [data-trunk]');
+  if (tb) tb.onclick = async () => {
+    const idx = new Set(trunk.map(r => r.i));
+    k.parts = k.parts.filter((p, i) => !idx.has(i)); await saveKit(s); renderKitDetail(); toast('Đã bớt thùng đồ khỏi bộ');
+  };
   const d = diffLines(k.orig, k.parts);
   $('#kdNotice').innerHTML = noticeHtml(d, 'Bộ nhựa này');
   $('#kdReset').classList.toggle('hide', !d.any);
