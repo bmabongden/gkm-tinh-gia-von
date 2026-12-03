@@ -1,5 +1,5 @@
 {
- "version": "2",
+ "version": "3",
  "files": {
   "ortjs": "ort.wasm.bundle.min.mjs",
   "wasm": "ort-wasm-simd-threaded.wasm",
@@ -9,13 +9,13 @@
  "sizes": {
   "ortjs": 77024,
   "wasm": 14848852,
-  "model": 16799849,
+  "model": 16882844,
   "classes": 1091637
  },
  "hash": {
   "ortjs": "c4cde797c5d8",
   "wasm": "b8178b4acd15",
-  "model": "f7fc04a42fdd",
-  "classes": "a5a318d3f42c"
+  "model": "306667cafd29",
+  "classes": "a766b0303f0d"
  }
 }
