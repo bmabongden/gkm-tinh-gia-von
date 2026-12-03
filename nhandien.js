@@ -194,6 +194,26 @@
     return new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
   }
 
+  /* Trỏ chuột vào ảnh xe gợi ý: phóng to cho dễ nhìn */
+  let zoomEl = null;
+  const hideZoom = () => { if (zoomEl) zoomEl.style.display = 'none'; };
+  function bindZoom(img) {
+    const place = e => {
+      const w = zoomEl.offsetWidth, h = zoomEl.offsetHeight, vw = innerWidth, vh = innerHeight;
+      let x = e.clientX + 18; const y = e.clientY - h / 2;
+      if (x + w > vw - 8) x = e.clientX - w - 18;
+      zoomEl.style.left = Math.max(8, x) + 'px'; zoomEl.style.top = Math.min(Math.max(8, y), vh - h - 8) + 'px';
+    };
+    img.addEventListener('mouseenter', e => {
+      if (!zoomEl) { zoomEl = document.createElement('div'); zoomEl.className = 'nd-zoom'; zoomEl.innerHTML = '<img alt=""><div></div>'; document.body.appendChild(zoomEl); }
+      const it = img.closest('.nd-item');
+      zoomEl.firstChild.onload = () => place(e);
+      zoomEl.firstChild.src = img.src; zoomEl.lastChild.textContent = it ? it.dataset.c : '';
+      zoomEl.style.display = 'block'; place(e);
+    });
+    img.addEventListener('mousemove', e => zoomEl && place(e));
+    img.addEventListener('mouseleave', hideZoom);
+  }
   let lastSample = null, pendingSave = null; // ảnh vừa xác nhận (để bỏ nếu chọn nhầm)
   async function openRecognize() {
     const man = await ensureModel(); if (!man) return;
@@ -243,7 +263,8 @@
           <button class="nd-item" data-c="${esc(c)}">${th ? `<img src="${th}" alt="">` : '<span class="nd-noimg">🏍️</span>'}
             <span class="nd-t"><b>${esc(c)}</b><span class="small muted">${n ? n + ' bộ nhựa' : 'chưa có bộ nhựa trong app'}</span></span><span class="nd-p">${pct(p)}</span></button>`; }).join('')}</div>
         <button class="btn sm" data-other style="margin-top:8px">Không có đời nào đúng…</button>`;
-      $$('.nd-item', body).forEach(b => b.onclick = () => choose(b.dataset.c));
+      $$('.nd-item', body).forEach(b => b.onclick = () => { hideZoom(); choose(b.dataset.c); });
+      $$('.nd-item img', body).forEach(bindZoom);
       $('[data-other]', body).onclick = async () => {
         // các đời mô hình biết + các đời chỉ có trong bảng bộ nhựa (chưa có ảnh để học)
         const all = new Set(C); S.kits.forEach(s => s.kits.forEach(k => { const g = genOf(k); if (g) all.add(g); }));
@@ -276,7 +297,7 @@
     };
     document.addEventListener('paste', onPaste);
     const ex = $('[data-exp]', body); if (ex) ex.onclick = e => { e.preventDefault(); exportSamples(); };
-    try { await pr; } finally { open = false; document.removeEventListener('paste', onPaste); setUrl(null); }
+    try { await pr; } finally { open = false; hideZoom(); document.removeEventListener('paste', onPaste); setUrl(null); }
   }
 
   /** Lọc danh sách bộ nhựa theo đời xe đã chọn */
@@ -338,6 +359,8 @@
   .nd-list{display:flex;flex-direction:column;gap:6px;margin-top:4px}.nd-item{display:flex;align-items:center;gap:10px;border:1px solid #e2e8f0;background:#fff;border-radius:10px;padding:6px 10px;cursor:pointer;text-align:left;font:inherit;color:inherit}
   .nd-item:hover{border-color:#2563eb;background:#eff6ff}.nd-item img,.nd-noimg{width:84px;height:56px;object-fit:contain;flex:none;display:flex;align-items:center;justify-content:center;font-size:26px}
   .nd-t{display:flex;flex-direction:column;flex:1}.nd-p{font-weight:700;color:#2563eb}
+  .nd-zoom{position:fixed;z-index:10000;display:none;pointer-events:none;background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.28);padding:6px;text-align:center;font-weight:600;font-size:14px}.nd-zoom img{display:block;width:min(560px,70vw);max-height:70vh;object-fit:contain;border-radius:8px;margin-bottom:4px}
+  .nd-item img{cursor:zoom-in}
   .nd-banner{margin-top:10px;padding:8px 12px;border-radius:10px;background:#eff6ff;color:#1e3a8a;display:flex;gap:10px;align-items:center;flex-wrap:wrap}`;
   document.head.appendChild(css);
   const anchor = $('#kitSearch');
