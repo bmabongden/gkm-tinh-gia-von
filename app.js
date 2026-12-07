@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '3.3';
+const APP_VERSION = '3.4';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -1040,8 +1040,9 @@ async function importKits2(file, wb, r) {
   const good = kits.filter(k => k.parts.length);
   if (!good.length) return toast('Không đọc được bộ nhựa nào (thiếu mã hàng?)', 'bad');
   good.forEach(ensureKit);
+  if (wb.isZip) { try { busy('Đang đọc mục lục các đời xe…'); await nextFrame(); applyFileGroups(good, await fileGroups(wb.buf)); } catch (e) { console.warn('Lỗi đọc mục lục', e); } }
   const nAlt = applyAltMap(good);
-  const sess = { id: uid(), name: r.name, fileName: file.name, createdAt: Date.now(), kits: good };
+  const sess = { id: uid(), name: r.name, fileName: file.name, createdAt: Date.now(), kits: good, groupsChecked: true };
   try { await DB.put('kits', sess); } catch (e) { return toast('Lỗi lưu: ' + e.message, 'bad'); }
   S.kits.push(sess);
   good.forEach(ensureKit);
@@ -1113,6 +1114,117 @@ function kitLine(name) {
   return OTHER_LINE;
 }
 const lineOrder = l => { const i = LINES.findIndex(x => x[0] === l); return i < 0 ? 999 : i; };
+/* ---- Mục bộ nhựa theo đúng file gốc ----
+ * File Honda có các sheet mục lục (AB110, AB 125 &150, LEAD 125, Wave 110…), mỗi xe có link "Click xem bộ nhựa"
+ * trỏ về bộ nhựa ở sheet chính. Mục của 1 bộ = tên các sheet mục lục có link tới bộ đó (giữ nguyên tên như file). */
+const xmlUnesc = s => String(s ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16))).replace(/&amp;/g, '&');
+const colNum = s => [...s].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0);
+async function fileGroups(buf) {
+  if (typeof JSZip === 'undefined') return null;
+  const zip = await JSZip.loadAsync(buf);
+  const read = p => zip.file(p) ? zip.file(p).async('string') : Promise.resolve(null);
+  const wbXml = await read('xl/workbook.xml'); if (!wbXml) return null;
+  const rels = parseRels(await read('xl/_rels/workbook.xml.rels'), 'xl/');
+  const sheets = (wbXml.match(/<sheet\b[^>]*>/g) || []).map(t => ({ name: xmlUnesc(attr(t, 'name')), path: rels[attr(t, 'r:id')] })).filter(s => s.path);
+  const names = {};
+  for (const m of wbXml.matchAll(/<definedName\b([^>]*)>([^<]*)<\/definedName>/g)) {
+    const n = attr('<x ' + m[1] + '>', 'name'); if (n) names[n.toLowerCase()] = xmlUnesc(m[2]);
+  }
+  const parseRef = ref => {
+    const m = String(ref || '').match(/^'?(.*?)'?!\$?([A-Z]+)\$?(\d+)/);
+    return m ? { sheet: m[1].replace(/''/g, "'"), row: +m[3] } : null;
+  };
+  // 1) link từ các sheet mục lục
+  const links = [];
+  for (const s of sheets) {
+    const xml = await read(s.path); if (!xml) continue;
+    for (const t of xml.match(/<hyperlink\b[^>]*>/g) || []) {
+      const loc = attr(t, 'location'); if (!loc) continue;
+      const l = xmlUnesc(loc).replace(/^#/, '');
+      const p = parseRef(l) || parseRef(names[l.toLowerCase()]);
+      if (p && p.sheet !== s.name) links.push({ from: s.name, ...p });
+    }
+  }
+  if (!links.length) return null;
+  const cnt = {}; links.forEach(x => cnt[x.sheet] = (cnt[x.sheet] || 0) + 1);
+  const main = sheets.find(s => s.name === Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]);
+  if (!main) return null;
+  // 2) đọc cột tên bộ (Mã loại) ở sheet chính
+  const ssXml = await read('xl/sharedStrings.xml');
+  const SS = ssXml ? (ssXml.match(/<si>[\s\S]*?<\/si>/g) || []).map(si => xmlUnesc((si.match(/<t\b[^>]*>[^<]*<\/t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join(''))) : [];
+  const xml = await read(main.path); if (!xml) return null;
+  const cellVal = m => {
+    const t = attr('<x ' + m[3] + '>', 't');
+    if (t === 'inlineStr') return xmlUnesc((m[4].match(/<t\b[^>]*>([^<]*)<\/t>/) || [])[1]);
+    const vv = (m[4].match(/<v>([^<]*)<\/v>/) || [])[1]; if (vv == null) return '';
+    return String((t === 's' ? SS[+vv] : xmlUnesc(vv)) ?? '');
+  };
+  const reCell = /<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+  // cột tên bộ: tiêu đề giống "Mã loại / Tên xe…" ở 12 dòng đầu, không thấy thì cột A
+  let kc = 'A', hdrRow = 1, best = 0;
+  for (const m of xml.matchAll(reCell)) {
+    if (+m[2] > 12) break;
+    if (!m[4]) continue;
+    const sc = scoreHeader(cellVal(m), 'kit'); if (sc > best) { best = sc; kc = m[1]; hdrRow = +m[2]; }
+  }
+  const col = [];
+  for (const m of xml.matchAll(reCell)) {
+    if (m[1] !== kc || !m[4] || +m[2] <= hdrRow) continue;
+    const v = cellVal(m); if (v.trim()) col.push({ row: +m[2], v });
+  }
+  const kits = []; let cur = null, ended = false;
+  for (const c of col) {
+    if (isTotalRow(c.v)) { ended = true; continue; }
+    if (!cur || ended || strip(c.v) !== strip(cur.name)) { cur = { name: c.v.trim(), row: c.row, groups: [] }; kits.push(cur); ended = false; }
+  }
+  if (!kits.length) return null;
+  // 3) gắn mục: link trỏ vào dòng nào thì thuộc bộ bắt đầu gần nhất phía trên
+  const order = sheets.map(s => s.name);
+  for (const l of links) {
+    if (l.sheet !== main.name) continue;
+    let lo = 0, hi = kits.length - 1, k = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (kits[mid].row <= l.row) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+    if (k >= 0 && !kits[k].groups.includes(l.from)) kits[k].groups.push(l.from);
+  }
+  kits.forEach(k => k.groups.sort((a, b) => order.indexOf(a) - order.indexOf(b)));
+  // 4) bộ không có link trong mục lục: theo bộ có tên giống nhất (cùng dòng xe)
+  const toks = s => new Set(strip(s).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(w => w.length > 1));
+  const linked = kits.filter(k => k.groups.length).map(k => ({ k, t: toks(k.name), line: kitLine(k.name) }));
+  for (const k of kits) {
+    if (k.groups.length) continue;
+    const t = toks(k.name), line = kitLine(k.name);
+    let bestK = null, bs = 0;
+    for (const x of linked) {
+      if (x.line !== line) continue;
+      let n = 0; t.forEach(w => { if (x.t.has(w)) n++; });
+      const sc = n / (t.size + x.t.size - n || 1);
+      if (sc > bs) { bs = sc; bestK = x.k; }
+    }
+    if (bestK) k.groups = [bestK.groups[0]];
+  }
+  return { order: order.filter(n => kits.some(k => k.groups.includes(n))), kits };
+}
+/** Gắn mục cho các bộ nhựa đã có (khớp theo tên bộ, theo thứ tự trong file) */
+function applyFileGroups(kits, fg) {
+  if (!fg) return 0;
+  const q = new Map();
+  fg.kits.forEach(x => { const key = strip(x.name); if (!q.has(key)) q.set(key, []); q.get(key).push(x); });
+  let n = 0;
+  for (const k of kits) {
+    const l = q.get(strip(k.name));
+    const x = l && (l.length > 1 ? l.shift() : l[0]);
+    if (x && x.groups.length) { k.groups = [...x.groups]; n++; }
+  }
+  return n;
+}
+const kitGroups = k => (k.groups && k.groups.length) ? k.groups : [k.line || (k.line = kitLine(k.name))];
+const natCmp = (a, b) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 'base' });
+/** Đời xe lấy từ năm trong tên bộ ("Năm 2015-2016", "Đời 2019", "2026") */
+function kitDoi(name) {
+  const m = String(name || '').match(/(?:19|20)\d{2}(?!\d)(?:\s*[-–]\s*(?:(?:19|20)\d{2}|\d{2})(?!\d))?/);
+  return m ? m[0].replace(/\s+/g, '') : '';
+}
+const doiKey = d => d ? +d.slice(0, 4) : 99999;
 /** Bộ nhựa theo phiên đang chọn (chưa lọc dòng xe) */
 function kitsInSession() {
   const f = $('#kitSessSel').value;
@@ -1120,21 +1232,69 @@ function kitsInSession() {
   S.kits.forEach(s => { if (!f || f === s.id) s.kits.forEach(k => { if (!k.line) k.line = kitLine(k.name); out.push({ s, k }); }); });
   return out;
 }
-/** Bộ nhựa theo phiên + dòng xe đang chọn (dùng cho danh sách và nút Trước/Sau) */
-function allKits() {
-  const line = S.kitLine || '';
-  let list = kitsInSession().filter(x => !line || x.k.line === line);
-  if (window.ndApplyFilter) list = window.ndApplyFilter(list);
-  return line ? list : list.sort((a, b) => lineOrder(a.k.line) - lineOrder(b.k.line));
+/** Nhãn các mục (chip) của phiên đang chọn, đúng tên như file gốc */
+function kitChipLabels(list) {
+  const all = list || kitsInSession(), set = new Set();
+  all.forEach(({ k }) => kitGroups(k).forEach(g => set.add(g)));
+  return [...set].sort(natCmp);
 }
-function renderLineChips() {
-  const all = kitsInSession(), cnt = {};
-  all.forEach(({ k }) => cnt[k.line] = (cnt[k.line] || 0) + 1);
-  const lines = Object.keys(cnt).sort((a, b) => lineOrder(a) - lineOrder(b));
-  if (S.kitLine && !cnt[S.kitLine]) S.kitLine = '';
-  $('#kitLines').innerHTML = all.length ? [['', `Tất cả (${all.length})`], ...lines.map(l => [l, `${l} (${cnt[l]})`])]
-    .map(([v, t]) => `<button class="chip ${v === (S.kitLine || '') ? 'on' : ''}" data-line="${esc(v)}">${esc(t)}</button>`).join('') : '';
+/** Bộ nhựa có thuộc mục đang chọn không. Mục cũ kiểu "Air Blade" (từ nhận diện ảnh) vẫn lọc theo dòng xe. */
+function inKitChip(k, sel, labels) {
+  if (!sel) return true;
+  if (kitGroups(k).includes(sel)) return true;
+  return !labels.includes(sel) && (k.line || kitLine(k.name)) === sel;
+}
+const kitSortKey = ({ k }) => doiKey(kitDoi(k.name));
+/** Bộ nhựa theo phiên + mục đang chọn (dùng cho danh sách và nút Trước/Sau) */
+function allKits() {
+  const sel = S.kitLine || '';
+  const all = kitsInSession(), labels = kitChipLabels(all);
+  let list = all.filter(x => inKitChip(x.k, sel, labels));
+  if (window.ndApplyFilter) list = window.ndApplyFilter(list);
+  const idx = new Map(list.map((x, i) => [x, i]));
+  const g0 = x => kitGroups(x.k).filter(g => labels.includes(g))[0] || kitGroups(x.k)[0];
+  // trong 1 mục: xếp theo đời (năm), cùng đời giữ thứ tự như file. "Tất cả": theo mục rồi theo đời
+  return list.sort((a, b) => (sel ? 0 : natCmp(g0(a), g0(b))) || kitSortKey(a) - kitSortKey(b) || idx.get(a) - idx.get(b));
+}
+function renderLineChips(q) {
+  const all = kitsInSession(), labels = kitChipLabels(all);
+  const m = makeMatcher(q || '', 5);
+  const hit = ({ k }) => !m || m(k.name + ' ' + kitGroups(k).join(' ') + ' ' + (k.line || ''), k.parts.map(p => p.code));
+  const cnt = {}; let nAll = 0;
+  all.forEach(x => { if (!hit(x)) return; nAll++; kitGroups(x.k).forEach(g => cnt[g] = (cnt[g] || 0) + 1); });
+  if (S.kitLine && !labels.includes(S.kitLine) && !all.some(x => inKitChip(x.k, S.kitLine, labels))) S.kitLine = '';
+  const chips = [['', 'Tất cả', nAll], ...labels.map(l => [l, l, cnt[l] || 0])];
+  if (S.kitLine && !labels.includes(S.kitLine)) chips.push([S.kitLine, S.kitLine, all.filter(x => hit(x) && inKitChip(x.k, S.kitLine, labels)).length]);
+  $('#kitLines').innerHTML = all.length ? chips.map(([v, t, n]) => `<button class="chip ${v === (S.kitLine || '') ? 'on' : ''}${m && !n ? ' dim' : ''}" data-line="${esc(v)}">${esc(t)} <span class="cnt">${n}</span></button>`).join('') : '';
   $$('#kitLines [data-line]').forEach(b => b.onclick = () => { S.kitLine = b.dataset.line; S.ndFilter = null; LS.set('kitLine', S.kitLine); renderKits(); window.scrollTo(0, 0); });
+  const ks = $('#kitSearch');
+  ks.placeholder = S.kitLine ? `🔍 Tìm trong mục ${S.kitLine}: tên xe, năm, màu, mã…` : '🔍 Tìm tên xe / năm / màu / mã…';
+  // phiên nhập từ bản cũ chưa có mục theo file → mời chọn lại file gốc
+  const old = S.kits.some(s => !s.groupsChecked && s.kits.some(k => !k.groups));
+  const gb = $('#kitGroupFix');
+  if (gb && !gb.dataset.later) {
+    gb.classList.toggle('hide', !old || !all.length);
+    gb.innerHTML = old ? `📂 Các mục đang tự chia theo tên xe. Chọn lại <b>file bộ nhựa gốc</b> (file Excel Honda) để chia mục đúng như các sheet trong file. <button class="btn sm pri" id="kitGroupBtn">Chọn file gốc</button> <button class="btn sm" id="kitGroupNo">Để sau</button>` : '';
+    const bt = $('#kitGroupBtn'); if (bt) bt.onclick = fixKitGroups;
+    const bn = $('#kitGroupNo'); if (bn) bn.onclick = () => { gb.dataset.later = '1'; gb.classList.add('hide'); };
+  }
+  return { cnt, nAll };
+}
+/** Lấy mục từ file gốc cho các phiên đã nhập trước đây (không cần nhập lại bộ nhựa) */
+async function fixKitGroups() {
+  const f = await pickFile('.xlsx,.xlsm'); if (!f) return;
+  busy('Đang đọc mục lục trong file ' + f.name + '…'); await nextFrame();
+  let fg = null;
+  try { fg = await fileGroups(await f.arrayBuffer()); } catch (e) { console.error(e); } finally { busy(null); }
+  if (!fg) return toast('File này không có các sheet mục lục (link “Click xem bộ nhựa”) để chia mục.', 'bad', 6000);
+  let n = 0, nk = 0;
+  for (const s of S.kits) {
+    const c = applyFileGroups(s.kits, fg);
+    if (c) { n += c; nk += s.kits.length; s.groupsChecked = true; await DB.put('kits', s); }
+  }
+  if (!n) return toast('Tên bộ nhựa trong file không khớp với bộ nhựa đã nhập.', 'bad', 6000);
+  toast(`Đã chia ${n}/${nk} bộ nhựa theo ${fg.order.length} mục của file`, 'ok', 5000);
+  renderKits();
 }
 function renderKitSelects() {
   const ss = $('#kitSessSel'), cur = ss.value;
@@ -1160,18 +1320,25 @@ async function updKitPrice() {
 }
 function renderKits() {
   renderKitSelects();
-  const m = makeMatcher($('#kitSearch').value, 5);
-  renderLineChips();
+  const q = $('#kitSearch').value;
+  const m = makeMatcher(q, 5);
+  const chipInfo = renderLineChips(q);
   const ndb = $('#ndBanner'); if (ndb) { ndb.innerHTML = window.ndBanner ? window.ndBanner() : ''; window.ndBind && window.ndBind(ndb); }
-  const list = allKits().filter(({ k }) => !m || m(k.name + ' ' + (k.line || ''), k.parts.map(p => p.code)));
+  const list = allKits().filter(({ k }) => !m || m(k.name + ' ' + kitGroups(k).join(' ') + ' ' + (k.line || ''), k.parts.map(p => p.code)));
+  const labels = kitChipLabels();
+  const g0 = k => kitGroups(k).filter(g => labels.includes(g))[0] || kitGroups(k)[0];
+  const doiLbl = k => { const d = kitDoi(k.name); return d ? 'Đời ' + d : 'Không ghi năm'; };
+  const hdrOf = k => S.kitLine ? doiLbl(k) : g0(k);
+  const hdrCnt = {}; list.forEach(({ k }) => { const h = hdrOf(k); hdrCnt[h] = (hdrCnt[h] || 0) + 1; });
   let lastLine = null;
   const grid = $('#kitGrid');
   if (!S.kits.length) grid.innerHTML = `<div class="card empty" style="grid-column:1/-1"><div class="ic">🏍️</div>Chưa có bảng bộ nhựa nào.<br>Bấm <b>➕ Nhập bảng bộ nhựa</b> để thêm (có thể kèm ảnh xe trong Excel).</div>`;
-  else if (!list.length) grid.innerHTML = `<div class="card empty" style="grid-column:1/-1">Không tìm thấy bộ nhựa phù hợp</div>`;
+  else if (!list.length) grid.innerHTML = `<div class="card empty" style="grid-column:1/-1">Không tìm thấy bộ nhựa phù hợp${S.kitLine ? ` trong mục <b>${esc(S.kitLine)}</b>` : ''}${S.kitLine && q && chipInfo.nAll ? `<br><br>Có <b>${chipInfo.nAll}</b> bộ khớp ở mục khác. <button class="btn sm pri" id="kitSearchAll">Tìm trong tất cả các mục</button>` : ''}</div>`;
   else grid.innerHTML = list.map(({ s, k }) => {
     const c = computeKit(k), img = k.images[0], edited = diffLines(k.orig, k.parts).any;
     let hdr = '';
-    if (!S.kitLine && k.line !== lastLine) { lastLine = k.line; hdr = `<h3 class="linehdr">${esc(k.line)} <span class="muted small">${list.filter(x => x.k.line === k.line).length} bộ</span></h3>`; }
+    const h = hdrOf(k);
+    if (h !== lastLine) { lastLine = h; hdr = `<h3 class="linehdr${S.kitLine ? ' sub' : ''}">${esc(h)} <span class="muted small">${hdrCnt[h]} bộ</span></h3>`; }
     return hdr + `<div class="kit" data-s="${s.id}" data-k="${k.id}">
       <div class="img">${img ? `<img loading="lazy" decoding="async" src="${blobUrl(img)}" alt="">` : '🏍️'}</div>
       <div class="b"><div class="nm">${esc(k.name)}</div>
@@ -1179,6 +1346,7 @@ function renderKits() {
       <div class="tt costcol"><span class="ttk">Giá vốn:</span> ${fmt(c.total)}</div><div class="tt sellcol">${(() => { const v = sellPrice(c.total, sellCfg('kit')); return v == null ? '<span class="ttk">Giá bán: chưa đặt</span>' : '<span class="ttk">Giá bán:</span> ' + fmt(v); })()}</div></div></div>`;
   }).join('');
   $$('.kit', grid).forEach(el => el.onclick = () => openKit(el.dataset.s, el.dataset.k));
+  const sa = $('#kitSearchAll'); if (sa) sa.onclick = () => { S.kitLine = ''; LS.set('kitLine', ''); renderKits(); };
 
   const sl = $('#kitSessList');
   sl.innerHTML = S.kits.length ? [...S.kits].reverse().map(s => `<div class="sesscard" data-id="${s.id}">
@@ -1216,7 +1384,7 @@ function renderKitDetail() {
   const kt = kitPriceTable();
   $('#kdSess').textContent = `Phiên: ${s.name} · Giá vốn: ${kt ? 'bảng giá bộ nhựa cập nhật lúc ' + fmtTime(kt.updatedAt || kt.createdAt) : 'giá có sẵn trong file bộ nhựa'}${kitSaleSource() ? ' · Đối chiếu hàng đang bán: KiotViet' : ''}${loadStock() ? ` · Tồn kho lúc ${fmtTime(loadStock().at)}${c.short ? ` (${c.short} món thiếu hàng)` : ' (đủ hàng)'}` : ''}`;
   $('#kdName').textContent = k.name;
-  $('#kdLine').textContent = '🏍️ ' + (k.line || kitLine(k.name));
+  $('#kdLine').textContent = '🏍️ ' + kitGroups(k).join(' · ') + (kitDoi(k.name) ? ' · Đời ' + kitDoi(k.name) : '');
   $('#kdCount').textContent = k.parts.length;
   $('#kdMiss').textContent = c.miss; $('#kdMissBox').className = 'stat costcol ' + (c.miss ? 'bad' : 'ok');
   $('#kdNotSold').textContent = kitSaleSource() ? c.notSold : '—';
