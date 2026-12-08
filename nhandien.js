@@ -334,7 +334,7 @@
     const ss = $('#kitSessSel');
     if (ss && ss.value && !kitsByClass(cls).length && kitsByClass(cls, true).length) ss.value = '';
     const list = kitsByClass(cls);
-    const cnt = {}; list.forEach(({ k }) => { cnt[k.line] = (cnt[k.line] || 0) + 1; });
+    const cnt = {}; list.forEach(({ k }) => { const g = typeof kitGroups === 'function' ? kitGroups(k)[0] : k.line; cnt[g] = (cnt[g] || 0) + 1; });
     const line = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0] || '';
     S.ndFilter = { cls, names, line, sample: lastSample };
     S.kitLine = ''; LS.set('kitLine', ''); $('#kitSearch').value = '';
@@ -349,7 +349,7 @@
     const f = S.ndFilter; if (!f) return '';
     return `<div class="nd-banner">📷 Đang xem các bộ nhựa của <b>${esc(f.cls)}</b> (theo nhận diện ảnh)
       <button class="btn sm" data-ndclear>✕ Bỏ lọc</button>
-      ${f.line && f.line !== OTHER_LINE ? `<button class="btn sm" data-ndline>Xem cả dòng ${esc(f.line)}</button>` : ''}
+      ${f.line && f.line !== OTHER_LINE ? `<button class="btn sm" data-ndline>Xem cả mục ${esc(f.line)}</button>` : ''}
       ${f.sample ? '<button class="btn sm" data-ndundo title="Xóa ảnh vừa lưu để app không học sai">↩ Chọn nhầm đời</button>' : ''}</div>`;
   };
   window.ndBind = el => {
