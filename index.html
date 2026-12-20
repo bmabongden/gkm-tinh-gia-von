@@ -67,6 +67,17 @@ th{background:#f8fafc;font-size:12.5px;text-transform:uppercase;letter-spacing:.
 td.n,th.n{text-align:right;white-space:nowrap}
 tr.miss td{background:var(--bad-soft)}
 tr.manual td{background:var(--warn-soft)}
+tr.off td{background:#f1f5f9;color:#94a3b8}
+tr.off td.code{text-decoration:line-through}
+tr.pwarn-rare td:first-child{box-shadow:inset 4px 0 0 #dc2626}
+tr.pwarn-ver td:first-child,tr.pwarn-dup td:first-child{box-shadow:inset 4px 0 0 #f59e0b}
+.pnote{font-weight:600;margin-left:4px;white-space:normal}
+.pnote-tip{font-size:12px;color:#92400e;margin-top:2px}
+body.cust .pnote-tip{display:none}
+.tag.offtag{background:#e2e8f0;color:#475569}
+.pnotes>div+div{margin-top:6px;padding-top:6px;border-top:1px dashed #f3c97a}
+.pnotes ul{margin:4px 0 0;padding-left:20px}
+#kdNotes .notice{margin:0 0 12px}
 tfoot td{font-weight:700;background:#f8fafc;position:sticky;bottom:0}
 .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
 .tag.bad{background:var(--bad);color:#fff}
@@ -314,6 +325,7 @@ kbd{background:#eef2f7;border-radius:4px;padding:0 5px;font-size:12px}
             <div class="stat big costcol"><div class="k">Tổng giá vốn bộ</div><div class="v" id="kdTotal">0</div></div>
             <div class="stat big sellcol"><div class="k">Giá bán cả bộ</div><div class="v" id="kdSellTotal">—</div></div>
           </div>
+          <div id="kdNotes"></div>
           <div class="tblwrap" style="max-height:55vh"><table id="kdTable"></table></div>
           <div id="kdTrunk"></div>
           <div id="kdAdd" class="costcol"></div>

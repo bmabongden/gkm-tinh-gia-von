@@ -49,6 +49,15 @@ Tên chi tiết trong bộ nhựa lấy theo tên hàng trên KiotViet; mã nào
 ## Cập nhật bảng giá vốn bộ nhựa
 App chỉ dùng **một** bảng giá vốn bộ nhựa (bảng giá Honda). Ở đầu tab Bộ nhựa bấm **🔄 Cập nhật bảng giá vốn bộ nhựa**, chọn file mới: bảng cũ được thay luôn và các bộ nhựa tính lại theo giá mới. Dòng bên dưới ghi bảng giá cập nhật lúc nào, từ file nào.
 
+## Ghi chú cạnh mã bộ nhựa (ít dùng, tính 2 lần)
+App lấy cột **Ghi chú** trong file bộ nhựa Honda và hiện ngay cạnh tên chi tiết:
+- ⚠️ đỏ: mã ghi **ít dùng / ít bán / không bán**, nên gạt bỏ trừ khi khách cần.
+- 🔀 vàng: mã **theo phiên bản xe** (SH 125 / SH 150, đĩa / cơ, CBS / ABS, có tem / không tem…). File thường liệt kê cả các loại nên cộng hết là tính tiền 2 lần.
+- ⧉ vàng: 2 mã khác nhau nhưng **cùng tên chi tiết** trong một bộ.
+- 📝 xanh: ghi chú khác (Cánh yếm phải, Gầm nằm…), chỉ để biết.
+
+Mỗi mã có ghi chú có nút **🚫 Gạt bỏ** (không tính tiền, vẫn giữ trong danh sách) và **↩ Giữ lại**. Khung cảnh báo trên bảng có nút gạt hết mã ít dùng, **Chỉ giữ loại này** cho từng phiên bản xe, và **Giữ lại hết**. Mã đã gạt không vào phiếu nhặt hàng và được ghi là “Bớt” trong phần lưu ý. Bộ nhựa đã nhập từ trước: bấm **Chọn file gốc** ở đầu tab Bộ nhựa để lấy ghi chú, không cần nhập lại.
+
 ## Chép riêng ảnh xe
 Trong chi tiết bộ nhựa, ngay dưới ảnh xe có nút **📋 Chép ảnh xe**: chép đúng ảnh đang xem (không kèm danh sách mã), mở Zalo bấm vào ô chat rồi nhấn `Ctrl+V` để gửi khách. Có nhiều ảnh thì bấm ảnh nhỏ để chọn trước.
 
