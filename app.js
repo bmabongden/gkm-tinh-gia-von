@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '3.6';
+const APP_VERSION = '3.7';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -1095,7 +1095,9 @@ function kitNotes(k) {
   // cùng tên chi tiết, khác mã
   const byName = new Map();
   // mã đã có ghi chú riêng (Cánh trái, SH 150…) thì ghi chú đó nói rõ nó là gì, không tính trùng tên
-  live.forEach(p => { const b = partBase(p.name); if (b.length < 4 || (strip(p.note) && !NOTE_SKIP.test(strip(p.note)))) return; if (!byName.has(b)) byName.set(b, []); byName.get(b).push(p); });
+  // chỉ coi là trùng khi cùng tên VÀ cùng 5 số đầu mã (cùng loại chi tiết). Cặp trái / phải khác 5 số đầu
+  // (vd 83410 / 83420, 64302 / 64303) nên không bị báo nhầm, kể cả khi file gõ tên cả hai là "phải".
+  live.forEach(p => { const b = partBase(p.name); if (b.length < 4 || (strip(p.note) && !NOTE_SKIP.test(strip(p.note)))) return; const key = b + '|' + looseCode(p.code).slice(0, 5); if (!byName.has(key)) byName.set(key, []); byName.get(key).push(p); });
   const dupOf = new Map();
   byName.forEach(list => { if (new Set(list.map(p => normCode(p.code))).size > 1) list.forEach(p => dupOf.set(p.id, list.filter(x => x !== p).map(x => x.code))); });
   live.forEach(p => {
