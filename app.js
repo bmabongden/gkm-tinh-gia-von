@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '3.5';
+const APP_VERSION = '3.6';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -271,6 +271,7 @@ const FIELDS = {
   sell: { label: 'Giá bán', kw: ['gia ban', 'don gia ban', 'gia ban le', 'gia le', 'gia ban si', 'don gia', 'sale price', 'price'] },
   qty: { label: 'Số lượng', kw: ['so luong', 'sl', 'qty', 'quantity', 's.l', 'so luong ban', 'sl ban'] },
   note: { label: 'Ghi chú', kw: ['ghi chu', 'luu y', 'note', 'chu thich'] },
+  share: { label: 'Thay thế / Dùng chung', kw: ['thay the', 'dung chung'] },
   kit: { label: 'Tên bộ / xe', kw: ['ma loai', 'bo nhua', 'ten bo nhua', 'ten bo', 'ten xe', 'dong xe', 'loai xe', 'mau xe', 'model', 'xe', 'bo'] }
 };
 
@@ -370,7 +371,7 @@ const cellNum = (sh, r, c) => c == null ? null : parseNum((sh.raw[r] || [])[c]);
  * trả về { sheetIdx, headerRow, map, name, perSheet } hoặc null
  */
 function mappingDialog({ kind, sheets, fileName, title, auto }) {
-  const fields = { price: ['code', 'name', 'cost', 'sell'], invoice: ['code', 'qty', 'name', 'sell'], kit: ['kit', 'code', 'name', 'qty', 'cost', 'note'] }[kind];
+  const fields = { price: ['code', 'name', 'cost', 'sell'], invoice: ['code', 'qty', 'name', 'sell'], kit: ['kit', 'code', 'name', 'qty', 'cost', 'note', 'share'] }[kind];
   const required = { price: ['code', 'cost'], invoice: ['code'], kit: ['code'] }[kind];
   const st = { sheetIdx: 0, headerRow: 0, map: {}, perSheet: false };
   // chọn sheet có nhiều dữ liệu nhất & tiêu đề tốt nhất
@@ -994,14 +995,14 @@ async function importKits2(file, wb, r) {
       ranges[ranges.length - 1].to = i;
       if (!code || isTotalRow(code)) continue;
       let qty = map.qty != null ? cellNum(sh, i, map.qty) : 1; if (qty == null) qty = 1;
-      const note = cellTxt(sh, i, map.note);
-      cur.parts.push({ id: uid(), code, name: cellTxt(sh, i, map.name), qty, cost: cellNum(sh, i, map.cost), ...(note ? { note } : {}) });
+      const note = cellTxt(sh, i, map.note), share = isShared(cellTxt(sh, i, map.share));
+      cur.parts.push({ id: uid(), code, name: cellTxt(sh, i, map.name), qty, cost: cellNum(sh, i, map.cost), ...(note ? { note } : {}), ...(share ? { share } : {}) });
     }
   };
   if (r.perSheet) {
     for (const sh of wb.sheets) {
       // tìm lại cột theo tên tiêu đề của sheet mẫu
-      const fields = ['code', 'name', 'qty', 'cost', 'note'];
+      const fields = ['code', 'name', 'qty', 'cost', 'note', 'share'];
       let hr = detectHeaderRow(sh.raw, fields), map = {};
       if (hr >= 0) {
         const hdr = (sh.txt[hr] || []).map(strip);
@@ -1045,7 +1046,7 @@ async function importKits2(file, wb, r) {
   good.forEach(ensureKit);
   if (wb.isZip) { try { busy('Đang đọc mục lục các đời xe…'); await nextFrame(); applyFileGroups(good, await fileGroups(wb.buf)); } catch (e) { console.warn('Lỗi đọc mục lục', e); } }
   const nAlt = applyAltMap(good);
-  const sess = { id: uid(), name: r.name, fileName: file.name, createdAt: Date.now(), kits: good, groupsChecked: true, notesChecked: true };
+  const sess = { id: uid(), name: r.name, fileName: file.name, createdAt: Date.now(), kits: good, groupsChecked: true, notesChecked: NOTES_V };
   try { await DB.put('kits', sess); } catch (e) { return toast('Lỗi lưu: ' + e.message, 'bad'); }
   S.kits.push(sess);
   good.forEach(ensureKit);
@@ -1075,6 +1076,9 @@ function kitSaleSource() { return defaultPriceId('inv') || ''; }
 const NOTE_SKIP = /^(0|1|\*|dung chung|s)$/;
 const NOTE_RARE = /\b(it dung|it ban|khong ban|ko ban|0 ban)\b/;
 const NOTE_VER = /\bsh ?1(25|50|60)\b|\b1(10|25|50|60) ?i\b|\bcbs\b|\babs\b|\bphanh (co|dia)\b|^(dia|co)\b|\bdia (duc|nan)\b|\bco nan\b|\b(co|ko|khong|0) tem\b|\blogo\b|\bchan chong\b|\bchu honda mau\b|\bmui rua\b|\bma thay the cho nhau\b/;
+/** Loại phiên bản: chỉ so các nhóm cùng loại (SH 125 với SH 150, CBS với ABS…) */
+const VER_FAM = [['sh', /\bsh ?1(25|50|60)\b|\b1(10|25|50|60) ?i\b/, 'Đời máy (125 / 150 / 160)'], ['phanh', /\bcbs\b|\babs\b|\bphanh\b|^(dia|co)\b|\bdia (duc|nan)\b|\bco nan\b/, 'Phanh / vành'], ['tem', /\btem\b/, 'Tem'], ['logo', /\blogo\b/, 'Logo'], ['chan', /\bchan chong\b/, 'Chân chống'], ['chu', /\bchu honda\b/, 'Màu chữ Honda'], ['mui', /\bmui rua\b/, 'Mui rùa'], ['alt', /\bma thay the\b/, 'Mã thay thế']];
+const verFam = n => (VER_FAM.find(f => f[1].test(n)) || ['khac', null, 'Phiên bản'])[0];
 const partBase = name => strip(String(name || '').replace(/\*[^*]*\*?/g, ' ')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 function kitNotes(k) {
   const out = new Map(), live = k.parts;
@@ -1083,12 +1087,15 @@ function kitNotes(k) {
   const groups = new Map();
   live.forEach(p => {
     const n = strip(p.note); if (!n || NOTE_SKIP.test(n)) return;
-    if (NOTE_VER.test(n)) { const g = verKey(n); if (!groups.has(g)) groups.set(g, { label: String(p.note).trim(), ids: [] }); groups.get(g).ids.push(p.id); }
+    if (NOTE_VER.test(n)) { const g = verKey(n); if (!groups.has(g)) groups.set(g, { label: String(p.note).trim(), fam: verFam(n), ids: [] }); groups.get(g).ids.push(p.id); }
   });
-  const verList = [...groups.values()];
+  const verAll = [...groups.values()];
+  const famN = {}; verAll.forEach(g => famN[g.fam] = (famN[g.fam] || 0) + 1);
+  const verList = verAll.filter(g => famN[g.fam] > 1);
   // cùng tên chi tiết, khác mã
   const byName = new Map();
-  live.forEach(p => { const b = partBase(p.name); if (b.length < 4) return; if (!byName.has(b)) byName.set(b, []); byName.get(b).push(p); });
+  // mã đã có ghi chú riêng (Cánh trái, SH 150…) thì ghi chú đó nói rõ nó là gì, không tính trùng tên
+  live.forEach(p => { const b = partBase(p.name); if (b.length < 4 || (strip(p.note) && !NOTE_SKIP.test(strip(p.note)))) return; if (!byName.has(b)) byName.set(b, []); byName.get(b).push(p); });
   const dupOf = new Map();
   byName.forEach(list => { if (new Set(list.map(p => normCode(p.code))).size > 1) list.forEach(p => dupOf.set(p.id, list.filter(x => x !== p).map(x => x.code))); });
   live.forEach(p => {
@@ -1098,21 +1105,24 @@ function kitNotes(k) {
     let kind = has ? 'info' : null;
     if (has && NOTE_VER.test(n)) {
       kind = 'ver';
-      const others = verList.filter(g => !g.ids.includes(p.id)).map(g => g.label);
+      const mine = verAll.find(g => g.ids.includes(p.id));
+      const others = verAll.filter(g => g !== mine && g.fam === mine.fam).map(g => g.label);
       tips.push(others.length ? `Theo phiên bản xe, chỉ giữ 1 loại: ${[raw, ...others].join(' / ')}.` : 'Theo phiên bản xe: chỉ giữ nếu đúng xe khách.');
     }
     if (dupOf.has(p.id)) { if (kind !== 'ver') kind = 'dup'; tips.push(`Trùng tên với mã ${dupOf.get(p.id).join(', ')}: có thể tính 2 lần.`); }
     if (has && NOTE_RARE.test(n)) { kind = 'rare'; tips.unshift(/khong ban|ko ban|0 ban/.test(n) ? 'Không bán / ít bán: nên gạt bỏ, trừ khi khách cần.' : 'Ít dùng: nên gạt bỏ, trừ khi khách cần.'); }
-    if (kind) out.set(p.id, { kind, note: has ? raw : '', tip: tips.join(' ') });
+    if (!kind && p.share) kind = 'share';
+    if (kind) out.set(p.id, { kind, note: has ? raw : '', share: !!p.share, tip: tips.join(' ') });
   });
-  return { map: out, verList: verList.length > 1 ? verList : [] };
+  return { map: out, verList };
 }
-const NOTE_TAG = { rare: ['out', '⚠️'], ver: ['warn', '🔀'], dup: ['warn', '⧉'], info: ['info', '📝'] };
-function noteBadge(w) {
+const NOTE_TAG = { rare: ['out', '⚠️'], ver: ['warn', '🔀'], dup: ['warn', '⧉'], info: ['info', '📝'], share: ['share', '♻️'] };
+/** Ô "Ghi chú" của bảng: ghi chú y như file + lý do cảnh báo */
+function noteCell(w) {
   if (!w) return '';
   const [cls, ic] = NOTE_TAG[w.kind];
-  const txt = w.note || (w.kind === 'dup' ? 'Trùng chi tiết' : '');
-  return ` <span class="tag ${cls} pnote" title="${esc(w.tip || w.note)}">${ic} ${esc(txt)}</span>${w.tip ? `<div class="pnote-tip">${esc(w.tip)}</div>` : ''}`;
+  const txt = w.note || (w.kind === 'dup' ? 'Trùng tên chi tiết' : '');
+  return `${txt ? `<span class="tag ${cls} pnote" title="${esc(w.tip || w.note)}">${ic} ${esc(txt)}</span>` : ''}${w.share ? ' <span class="tag share pnote">♻️ Dùng chung</span>' : ''}${w.tip ? `<div class="pnote-tip">${esc(w.tip)}</div>` : ''}`;
 }
 function computeKit(kit) {
   ensureKit(kit);
@@ -1227,12 +1237,13 @@ async function fileGroups(buf) {
   }
   // cột Mã chi tiết + Ghi chú cùng dòng tiêu đề
   const pickCol = f => { let c = null, b = 0; hdrCells.forEach(x => { if (x.r !== hdrRow) return; const sc = scoreHeader(x.v, f); if (sc > b) { b = sc; c = x.c; } }); return c; };
-  const codeC = pickCol('code'), noteC = pickCol('note');
-  const col = [], codes = new Map(), notes = new Map();
+  const codeC = pickCol('code'), noteC = pickCol('note'), shareC = pickCol('share');
+  const col = [], codes = new Map(), notes = new Map(), shares = new Set();
   for (const m of xml.matchAll(reCell)) {
     if (!m[4] || +m[2] <= hdrRow) continue;
     if (m[1] === codeC) { const v = cellVal(m).trim(); if (v) codes.set(+m[2], v); continue; }
     if (m[1] === noteC) { const v = cellVal(m).trim(); if (v) notes.set(+m[2], v); continue; }
+    if (m[1] === shareC) { if (isShared(cellVal(m))) shares.add(+m[2]); continue; }
     if (m[1] !== kc) continue;
     const v = cellVal(m); if (v.trim()) col.push({ row: +m[2], v });
   }
@@ -1244,9 +1255,9 @@ async function fileGroups(buf) {
   if (!kits.length) return null;
   const kitAt = row => { let lo = 0, hi = kits.length - 1, k = -1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (kits[mid].row <= row) { k = mid; lo = mid + 1; } else hi = mid - 1; } return k; };
   // ghi chú từng mã: dòng nào thuộc bộ bắt đầu gần nhất phía trên
-  for (const [row, note] of notes) {
+  for (const row of new Set([...notes.keys(), ...shares])) {
     const code = codes.get(row), k = kitAt(row);
-    if (code && k >= 0 && !isTotalRow(code)) kits[k].notes.push({ code, note });
+    if (code && k >= 0 && !isTotalRow(code)) kits[k].notes.push({ code, note: notes.get(row) || '', share: shares.has(row) });
   }
   // 3) gắn mục: link trỏ vào dòng nào thì thuộc bộ bắt đầu gần nhất phía trên
   const order = sheets.map(s => s.name);
@@ -1271,7 +1282,7 @@ async function fileGroups(buf) {
     }
     if (bestK) k.groups = [bestK.groups[0]];
   }
-  return { order: order.filter(n => kits.some(k => k.groups.includes(n))), kits, hasLinks: links.length > 0, hasNotes: noteC != null };
+  return { order: order.filter(n => kits.some(k => k.groups.includes(n))), kits, hasLinks: links.length > 0, hasNotes: noteC != null || shareC != null };
 }
 /** Gắn mục cho các bộ nhựa đã có (khớp theo tên bộ, theo thứ tự trong file) */
 function applyFileGroups(kits, fg) {
@@ -1290,14 +1301,17 @@ function applyFileGroups(kits, fg) {
 /** Gắn cột Ghi chú của file gốc vào từng mã (khớp theo mã gốc trong file, kể cả mã đã đổi sang mã thay thế) */
 function setKitNotes(k, list) {
   const pool = new Map();
-  (list || []).forEach(x => { const c = normCode(x.code); if (!pool.has(c)) pool.set(c, []); pool.get(c).push(x.note); });
+  (list || []).forEach(x => { const c = normCode(x.code); if (!pool.has(c)) pool.set(c, []); pool.get(c).push(x); });
   const origCode = new Map((k.origFull || []).map(p => [p.id, p.code]));
   const take = p => { for (const c of [origCode.get(p.id), p.code]) { const l = c && pool.get(normCode(c)); if (l && l.length) return l.length > 1 ? l.shift() : l[0]; } return null; };
-  for (const p of k.parts) { const n = take(p); if (n) p.note = n; else delete p.note; }
-  const byId = new Map(k.parts.map(p => [p.id, p.note]));
-  (k.origFull || []).forEach(p => { const n = byId.has(p.id) ? byId.get(p.id) : take(p); if (n) p.note = n; else delete p.note; });
-  k.notesLoaded = true;
+  const put = (p, x) => { if (x && x.note) p.note = x.note; else delete p.note; if (x && x.share) p.share = true; else delete p.share; };
+  const got = new Map();
+  for (const p of k.parts) { const x = take(p); got.set(p.id, x); put(p, x); }
+  (k.origFull || []).forEach(p => put(p, got.has(p.id) ? got.get(p.id) : take(p)));
+  k.notesLoaded = NOTES_V;
 }
+const NOTES_V = 2; // 2 = có thêm cột "Dùng chung"
+const isShared = v => strip(v) === 'dung chung';
 const kitGroups = k => (k.groups && k.groups.length) ? k.groups : [k.line || (k.line = kitLine(k.name))];
 const natCmp = (a, b) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 'base' });
 /** Đời xe lấy từ năm trong tên bộ ("Năm 2015-2016", "Đời 2019", "2026") */
@@ -1352,7 +1366,7 @@ function renderLineChips(q) {
   ks.placeholder = S.kitLine ? `🔍 Tìm trong mục ${S.kitLine}: tên xe, năm, màu, mã…` : '🔍 Tìm tên xe / năm / màu / mã…';
   // phiên nhập từ bản cũ chưa có mục theo file → mời chọn lại file gốc
   const old = S.kits.some(s => !s.groupsChecked && s.kits.some(k => !k.groups));
-  const noNote = S.kits.some(s => !s.notesChecked && s.kits.some(k => !k.notesLoaded));
+  const noNote = S.kits.some(s => s.notesChecked !== NOTES_V && s.kits.some(k => k.notesLoaded !== NOTES_V));
   const gb = $('#kitGroupFix');
   if (gb && !gb.dataset.later) {
     gb.classList.toggle('hide', !(old || noNote) || !all.length);
@@ -1372,9 +1386,9 @@ async function fixKitGroups() {
   let n = 0, nk = 0, nn = 0;
   for (const s of S.kits) {
     const c = applyFileGroups(s.kits, fg);
-    const cn = fg.hasNotes ? s.kits.filter(k => k.notesLoaded).length : 0;
+    const cn = fg.hasNotes ? s.kits.filter(k => k.notesLoaded === NOTES_V).length : 0;
     if (c) { n += c; nk += s.kits.length; s.groupsChecked = true; }
-    if (cn) { nn += cn; s.notesChecked = true; }
+    if (cn) { nn += cn; s.notesChecked = NOTES_V; }
     if (c || cn) await DB.put('kits', s);
   }
   if (!n && !nn) return toast('Tên bộ nhựa trong file không khớp với bộ nhựa đã nhập.', 'bad', 6000);
@@ -1428,7 +1442,7 @@ function renderKits() {
     return hdr + `<div class="kit" data-s="${s.id}" data-k="${k.id}">
       <div class="img">${img ? `<img loading="lazy" decoding="async" src="${blobUrl(img)}" alt="">` : '🏍️'}</div>
       <div class="b"><div class="nm">${esc(k.name)}</div>
-      <div class="small muted">${c.live.length} món${edited ? ' · <span style="color:var(--warn)">đã chỉnh sửa</span>' : ''}<span class="costcol">${c.miss ? ` · <span style="color:var(--bad)">${c.miss} thiếu giá</span>` : ''}${c.notSold ? ` · <span style="color:#7c3aed">${c.notSold} chưa mở bán</span>` : ''}${(() => { const n = c.live.filter(r => r.warn && r.warn.kind !== 'info').length; return n ? ` · <span style="color:#b45309">⚠️ ${n} mã ít dùng / tính 2 lần</span>` : ''; })()}</span>${loadStock() ? (c.short ? ` · <span style="color:#b91c1c;font-weight:600">${c.short} món thiếu hàng</span>` : ' · <span style="color:#15803d">đủ hàng</span>') : ''}</div>
+      <div class="small muted">${c.live.length} món${edited ? ' · <span style="color:var(--warn)">đã chỉnh sửa</span>' : ''}<span class="costcol">${c.miss ? ` · <span style="color:var(--bad)">${c.miss} thiếu giá</span>` : ''}${c.notSold ? ` · <span style="color:#7c3aed">${c.notSold} chưa mở bán</span>` : ''}${(() => { const n = c.live.filter(r => r.warn && ['rare', 'ver', 'dup'].includes(r.warn.kind)).length; return n ? ` · <span style="color:#b45309">⚠️ ${n} mã ít dùng / tính 2 lần</span>` : ''; })()}</span>${loadStock() ? (c.short ? ` · <span style="color:#b91c1c;font-weight:600">${c.short} món thiếu hàng</span>` : ' · <span style="color:#15803d">đủ hàng</span>') : ''}</div>
       <div class="tt costcol"><span class="ttk">Giá vốn:</span> ${fmt(c.total)}</div><div class="tt sellcol">${(() => { const v = sellPrice(c.total, sellCfg('kit')); return v == null ? '<span class="ttk">Giá bán: chưa đặt</span>' : '<span class="ttk">Giá bán:</span> ' + fmt(v); })()}</div></div></div>`;
   }).join('');
   $$('.kit', grid).forEach(el => el.onclick = () => openKit(el.dataset.s, el.dataset.k));
@@ -1490,19 +1504,20 @@ function renderKitDetail() {
   $('#kdSellTotal').textContent = sellTotal == null ? 'Chưa đặt' : fmt(sellTotal);
   const sc = perPart ? 'sellcol' : 'hide';
   const added = new Set(diffLines(k.orig, k.parts).added.map(x => x.id));
-  $('#kdTable').innerHTML = `<thead><tr><th class="n">#</th><th>Mã hàng</th><th>Tên chi tiết</th><th class="n">SL</th>${loadStock() ? '<th class="n" title="Tồn kho KiotViet">Tồn</th>' : ''}<th class="n costcol">Giá vốn</th><th class="n costcol">Thành tiền (vốn)</th><th class="n ${sc}">Giá bán</th><th class="n ${sc}">Thành tiền (bán)</th><th class="costcol"></th><th class="costcol"></th></tr></thead>
+  $('#kdTable').innerHTML = `<thead><tr><th class="n">#</th><th>Mã hàng</th><th>Tên chi tiết</th><th>Ghi chú</th><th class="n">SL</th>${loadStock() ? '<th class="n" title="Tồn kho KiotViet">Tồn</th>' : ''}<th class="n costcol">Giá vốn</th><th class="n costcol">Thành tiền (vốn)</th><th class="n ${sc}">Giá bán</th><th class="n ${sc}">Thành tiền (bán)</th><th class="costcol"></th><th class="costcol"></th></tr></thead>
   <tbody>${c.rows.map(r => `<tr class="${r.off ? 'off' : r.cost == null ? 'miss' : r.from === 'manual' ? 'manual' : ''}${r.warn && r.warn.kind !== 'info' ? ' pwarn-' + r.warn.kind : ''}">
     <td class="n muted">${r.i + 1}</td>
     <td class="code">${esc(r.p.code)}${added.has(r.p.id) ? ' <span class="tag info costcol">mới thêm</span>' : ''}${isTrunkCode(r.p.code) ? ' <span class="tag warn">thùng đồ</span>' : ''}</td>
-    <td>${esc(r.name)}${noteBadge(r.warn)}${r.off ? ' <span class="tag offtag">đã gạt bỏ, không tính tiền</span>' : ''}</td>
+    <td>${esc(r.name)}</td>
+    <td class="pnc">${noteCell(r.warn)}${r.off ? ' <span class="tag offtag">đã gạt bỏ, không tính tiền</span>' : ''}</td>
     <td class="n"><span class="sellcol">${fmtQ(r.p.qty)}</span><input class="qty costcol" data-q="${r.i}" value="${fmtQ(r.p.qty)}"></td>
     ${loadStock() ? `<td class="n">${stockCell(r)}</td>` : ''}
     <td class="n costcol">${r.cost == null || r.from === 'manual' ? `<input class="cost" data-i="${r.i}" placeholder="gõ giá…" value="${r.p.manual != null ? fmt(r.p.manual) : ''}">` : fmt(r.cost)}</td>
     <td class="n costcol">${r.off ? `<s class="muted">${fmt(r.amount)}</s>` : `<b>${fmt(r.amount)}</b>`}</td>
     <td class="n ${sc}">${r.off ? '' : fmt(ps(r))}</td><td class="n ${sc}"><b>${r.off || ps(r) == null ? '—' : fmt(ps(r) * r.p.qty)}</b></td>
-    <td class="costcol" style="white-space:nowrap">${r.warn || r.off ? `<button class="btn sm ${r.off ? 'pri' : ''}" data-off="${r.i}" title="${r.off ? 'Tính lại mã này vào bộ' : 'Không tính mã này vào giá bộ (vẫn giữ trong danh sách)'}">${r.off ? '↩ Giữ lại' : '🚫 Gạt bỏ'}</button> ` : ''}${r.sold || r.off ? '' : `${loadStock() ? '' : '<span class="tag sold" title="Mã này không có trong bảng hàng đang bán: cần tìm mã thay thế">Chưa mở bán</span> '}<button class="btn sm" data-alt="${r.i}" title="Tìm mã thay thế trong hàng đang bán">🔍 Mã thay thế</button>`}</td>
+    <td class="costcol" style="white-space:nowrap">${(r.warn && r.warn.kind !== 'share') || r.off ? `<button class="btn sm ${r.off ? 'pri' : ''}" data-off="${r.i}" title="${r.off ? 'Tính lại mã này vào bộ' : 'Không tính mã này vào giá bộ (vẫn giữ trong danh sách)'}">${r.off ? '↩ Giữ lại' : '🚫 Gạt bỏ'}</button> ` : ''}${r.sold || r.off ? '' : `${loadStock() ? '' : '<span class="tag sold" title="Mã này không có trong bảng hàng đang bán: cần tìm mã thay thế">Chưa mở bán</span> '}<button class="btn sm" data-alt="${r.i}" title="Tìm mã thay thế trong hàng đang bán">🔍 Mã thay thế</button>`}</td>
     <td class="costcol"><button class="btn sm bad" data-del="${r.i}" title="Bớt món này">✕</button></td></tr>`).join('')}</tbody>
-  <tfoot><tr><td></td><td colspan="2"><span class="costcol">TỔNG GIÁ VỐN BỘ</span><span class="sellcol">TỔNG GIÁ BÁN CẢ BỘ</span></td><td class="n">${fmtQ(c.live.reduce((a, r) => a + r.p.qty, 0))}</td>${loadStock() ? '<td></td>' : ''}<td class="costcol"></td><td class="n costcol">${fmt(c.total)}</td><td class="${sc}"></td><td class="n sellcol">${sellTotal == null ? '' : fmt(sellTotal)}</td><td class="costcol"></td><td class="costcol"></td></tr></tfoot>`;
+  <tfoot><tr><td></td><td colspan="3"><span class="costcol">TỔNG GIÁ VỐN BỘ</span><span class="sellcol">TỔNG GIÁ BÁN CẢ BỘ</span></td><td class="n">${fmtQ(c.live.reduce((a, r) => a + r.p.qty, 0))}</td>${loadStock() ? '<td></td>' : ''}<td class="costcol"></td><td class="n costcol">${fmt(c.total)}</td><td class="${sc}"></td><td class="n sellcol">${sellTotal == null ? '' : fmt(sellTotal)}</td><td class="costcol"></td><td class="costcol"></td></tr></tfoot>`;
   $$('#kdTable input.cost').forEach(inp => inp.onchange = async () => {
     k.parts[+inp.dataset.i].manual = parseNum(inp.value); await saveKit(s); renderKitDetail();
   });
@@ -1547,11 +1562,14 @@ function renderKitNotes(s, k, c) {
   const vers = c.notes.verList.map(g => ({ ...g, rows: c.rows.filter(r => g.ids.includes(r.p.id)) }));
   const parts = [];
   if (rare.length) parts.push(`<div>⚠️ <b>${rare.length} mã ghi “ít dùng / không bán”</b> đang tính vào giá bộ${sum(rare) ? ` (<b>${fmt(sum(rare))}</b>)` : ''}: ${codes(rare)}. <button class="btn sm" data-nrare>🚫 Gạt bỏ hết mã ít dùng</button></div>`);
-  if (vers.length) parts.push(`<div>🔀 <b>Bộ này liệt kê ${vers.length} phiên bản xe</b>, cộng hết là tính tiền 2 lần. Chỉ giữ phiên bản đúng xe khách:
-    <ul>${vers.map((g, j) => { const on = g.rows.filter(r => !r.off); return `<li><b>${esc(g.label)}</b>: ${codes(g.rows)}${sum(g.rows) ? ` · ${fmt(sum(g.rows))}` : ''}${on.length < g.rows.length ? ` <span class="muted">(đang gạt ${g.rows.length - on.length} mã)</span>` : ''} <button class="btn sm" data-nver="${j}">Chỉ giữ loại này</button></li>`; }).join('')}</ul></div>`);
+  const fams = [...new Set(vers.map(g => g.fam))];
+  fams.forEach(f => parts.push(`<div>🔀 <b>${esc((VER_FAM.find(x => x[0] === f) || [0, 0, 'Phiên bản'])[2])}: bộ này liệt kê ${vers.filter(g => g.fam === f).length} loại</b>, cộng hết là tính tiền 2 lần. Chỉ giữ loại đúng xe khách:
+    <ul>${vers.map((g, j) => g.fam !== f ? '' : (() => { const on = g.rows.filter(r => !r.off); return `<li><b>${esc(g.label)}</b>: ${codes(g.rows)}${sum(g.rows) ? ` · ${fmt(sum(g.rows))}` : ''}${on.length < g.rows.length ? ` <span class="muted">(đang gạt ${g.rows.length - on.length} mã)</span>` : ''} <button class="btn sm" data-nver="${j}">Chỉ giữ loại này</button></li>`; })()).join('')}</ul></div>`));
   if (dup.length) parts.push(`<div>⧉ <b>${dup.length} mã trùng tên chi tiết</b> (khác mã, có thể đang tính 2 lần): ${codes(dup)}. Xem cột Tên chi tiết rồi gạt bỏ mã thừa.</div>`);
   if (off.length) parts.push(`<div>🚫 <b>Đã gạt bỏ ${off.length} mã</b> khỏi giá bộ${sum(off) ? ` (bớt ${fmt(sum(off))})` : ''}: ${codes(off)}. <button class="btn sm" data-nkeep>↩ Giữ lại hết</button></div>`);
+  if (k.notesLoaded !== NOTES_V) parts.unshift(`<div>📂 <b>Bộ này chưa lấy ghi chú từ file gốc</b> nên chưa biết mã nào ít dùng, mã nào của SH 125 / 150 / 160, mã nào dùng chung. <button class="btn sm pri" data-nfile>Chọn file gốc</button> <span class="muted">(chọn file Excel bộ nhựa Honda, lấy cho tất cả các bộ một lần)</span></div>`);
   box.innerHTML = parts.length ? `<div class="notice pnotes costcol">${parts.join('')}</div>` : '';
+  const bf = $('[data-nfile]', box); if (bf) bf.onclick = fixKitGroups;
   const save = async msg => { await saveKit(s); renderKitDetail(); toast(msg); };
   const b1 = $('[data-nrare]', box); if (b1) b1.onclick = () => { rare.forEach(r => r.p.off = true); save(`Đã gạt bỏ ${rare.length} mã ít dùng`); };
   const b2 = $('[data-nkeep]', box); if (b2) b2.onclick = () => { off.forEach(r => delete r.p.off); save('Đã tính lại tất cả mã vào bộ'); };
@@ -1560,8 +1578,9 @@ function renderKitNotes(s, k, c) {
     // nhóm "Đĩa nan" vẫn hợp với nhóm "Đĩa nan, cơ nan" (chung 1 vế) → không gạt
     const segs = g => new Set(strip(g.label).replace(NOTE_RARE, '').split(/[,+/;]|\bva\b/).map(x => x.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean));
     const ks = segs(keep), fits = g => g === keep || [...segs(g)].some(x => ks.has(x));
-    const keepIds = new Set(vers.filter(fits).flatMap(g => g.ids));
-    vers.forEach(g => g.rows.forEach(r => { if (keepIds.has(r.p.id)) delete r.p.off; else r.p.off = true; }));
+    const fam = vers.filter(g => g.fam === keep.fam);
+    const keepIds = new Set(fam.filter(fits).flatMap(g => g.ids));
+    fam.forEach(g => g.rows.forEach(r => { if (keepIds.has(r.p.id)) delete r.p.off; else r.p.off = true; }));
     save(`Chỉ giữ phiên bản “${keep.label}”`);
   });
 }

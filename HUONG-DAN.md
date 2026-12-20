@@ -55,6 +55,9 @@ App lấy cột **Ghi chú** trong file bộ nhựa Honda và hiện ngay cạnh
 - 🔀 vàng: mã **theo phiên bản xe** (SH 125 / SH 150, đĩa / cơ, CBS / ABS, có tem / không tem…). File thường liệt kê cả các loại nên cộng hết là tính tiền 2 lần.
 - ⧉ vàng: 2 mã khác nhau nhưng **cùng tên chi tiết** trong một bộ.
 - 📝 xanh: ghi chú khác (Cánh yếm phải, Gầm nằm…), chỉ để biết.
+- ♻️ xanh nhạt: mã **dùng chung** (lấy từ cột Thay thế).
+
+Ghi chú nằm ở cột riêng **Ghi chú** ngay sau Tên chi tiết, ghi y như trong file kèm lý do cảnh báo.
 
 Mỗi mã có ghi chú có nút **🚫 Gạt bỏ** (không tính tiền, vẫn giữ trong danh sách) và **↩ Giữ lại**. Khung cảnh báo trên bảng có nút gạt hết mã ít dùng, **Chỉ giữ loại này** cho từng phiên bản xe, và **Giữ lại hết**. Mã đã gạt không vào phiếu nhặt hàng và được ghi là “Bớt” trong phần lưu ý. Bộ nhựa đã nhập từ trước: bấm **Chọn file gốc** ở đầu tab Bộ nhựa để lấy ghi chú, không cần nhập lại.
 

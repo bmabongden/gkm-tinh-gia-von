@@ -77,7 +77,10 @@ body.cust .pnote-tip{display:none}
 .tag.offtag{background:#e2e8f0;color:#475569}
 .pnotes>div+div{margin-top:6px;padding-top:6px;border-top:1px dashed #f3c97a}
 .pnotes ul{margin:4px 0 0;padding-left:20px}
-#kdNotes .notice{margin:0 0 12px}
+#kdNotes .notice{margin:0 0 4px}
+.kdfull{margin-top:14px}
+#kdTable td.pnc{min-width:180px;max-width:320px}
+.tag.share{background:#e0f2fe;color:#0369a1}
 tfoot td{font-weight:700;background:#f8fafc;position:sticky;bottom:0}
 .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
 .tag.bad{background:var(--bad);color:#fff}
@@ -326,12 +329,14 @@ kbd{background:#eef2f7;border-radius:4px;padding:0 5px;font-size:12px}
             <div class="stat big sellcol"><div class="k">Giá bán cả bộ</div><div class="v" id="kdSellTotal">—</div></div>
           </div>
           <div id="kdNotes"></div>
-          <div class="tblwrap" style="max-height:55vh"><table id="kdTable"></table></div>
+        </div>
+      </div>
+      <div class="kdfull">
+          <div class="tblwrap" style="max-height:75vh"><table id="kdTable"></table></div>
           <div id="kdTrunk"></div>
           <div id="kdAdd" class="costcol"></div>
           <div id="kdNotice"></div>
           <button class="btn sm hide costcol" id="kdReset" style="margin-top:8px">↺ Khôi phục bộ gốc</button>
-        </div>
       </div>
     </div>
     <div class="card sell costcol" id="kitSell"></div>
