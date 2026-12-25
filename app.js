@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '3.8';
+const APP_VERSION = '3.9';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -344,7 +344,7 @@ async function readWorkbook0(file) {
   } else {
     wb = XLSX.read(buf, { type: 'array', cellDates: false });
   }
-  const sheets = wb.SheetNames.map(n => ({ name: n, ...sheetToAoa(wb.Sheets[n]) })).filter(s => s.raw.length);
+  const sheets = wb.SheetNames.map((n, i) => ({ name: n, hidden: !!wb.Workbook?.Sheets?.[i]?.Hidden, ...sheetToAoa(wb.Sheets[n]) })).filter(s => s.raw.length);
   return { buf, sheets, isZip: /\.(xlsx|xlsm)$/i.test(file.name) };
 }
 function textToSheets(text) {
@@ -365,12 +365,28 @@ const isTotalRow = v => /^(tong cong|tong tien|tong|cong|total|sum)\s*:?$/.test(
 const cellTxt = (sh, r, c) => c == null ? '' : String((sh.txt[r] || [])[c] ?? '').trim();
 const cellNum = (sh, r, c) => c == null ? null : parseNum((sh.raw[r] || [])[c]);
 
+// các sheet dùng làm hóa đơn được: đang hiện, có cột Mã hàng + Số lượng và có dòng dữ liệu (theo thứ tự trong file)
+function invoiceSheets(sheets) {
+  const fields = ['code', 'qty', 'name', 'sell'], out = [];
+  sheets.forEach((sh, i) => {
+    if (sh.hidden) return;
+    const hr = detectHeaderRow(sh.raw, fields);
+    if (hr < 0) return;
+    const m = detectMapping(sh.raw[hr], fields);
+    if (m.code == null || m.qty == null) return;
+    let n = 0;
+    for (let r = hr + 1; r < sh.raw.length; r++) { const c = cellCode(sh, r, m.code); if (c && !isTotalRow(c)) n++; }
+    if (n) out.push({ i, name: sh.name, n, qtyCol: cellTxt(sh, hr, m.qty) });
+  });
+  return out;
+}
+
 /* ---------------- hộp thoại chọn cột ---------------- */
 /**
  * kind: 'price' | 'invoice' | 'kit'
  * trả về { sheetIdx, headerRow, map, name, perSheet } hoặc null
  */
-function mappingDialog({ kind, sheets, fileName, title, auto }) {
+function mappingDialog({ kind, sheets, fileName, title, auto, sheetIdx }) {
   const fields = { price: ['code', 'name', 'cost', 'sell'], invoice: ['code', 'qty', 'name', 'sell'], kit: ['kit', 'code', 'name', 'qty', 'cost', 'note', 'share'] }[kind];
   const required = { price: ['code', 'cost'], invoice: ['code'], kit: ['code'] }[kind];
   const st = { sheetIdx: 0, headerRow: 0, map: {}, perSheet: false };
@@ -381,6 +397,8 @@ function mappingDialog({ kind, sheets, fileName, title, auto }) {
     const sc = (hr >= 0 ? Object.keys(detectMapping(sh.raw[hr], fields)).length * 1000 : 0) + Math.min(sh.raw.length, 999);
     if (sc > bestSc) { bestSc = sc; st.sheetIdx = i; }
   });
+  // hóa đơn: sheet được chỉ định, không chọn theo số dòng (sheet đối chiếu thường dài hơn sheet cần tính)
+  if (sheetIdx != null) st.sheetIdx = sheetIdx;
   const autoDetect = () => {
     const sh = sheets[st.sheetIdx];
     st.headerRow = detectHeaderRow(sh.raw, fields);
@@ -831,8 +849,10 @@ function renderAddRow(el, lookupFn, onAdd, searchFn) {
 
 /* ================= HÓA ĐƠN ================= */
 function saveInvoice() { try { sessionStorage.setItem('gkm.invoice', JSON.stringify(S.invoice)); } catch { } }
-async function loadInvoice(sheets, fileName) {
-  const r = await mappingDialog({ kind: 'invoice', sheets, fileName, title: 'Chọn cột của hóa đơn' });
+async function loadInvoice(sheets, fileName, sheetIdx) {
+  const list = invoiceSheets(sheets);
+  if (sheetIdx == null && list.length) sheetIdx = list[0].i; // file nhiều sheet: lấy sheet đầu tiên dùng được
+  const r = await mappingDialog({ kind: 'invoice', sheets, fileName, title: 'Chọn cột của hóa đơn', sheetIdx });
   if (!r) return;
   const sh = sheets[r.sheetIdx];
   const lines = [];
@@ -845,12 +865,13 @@ async function loadInvoice(sheets, fileName) {
     lines.push({ id: uid(), code, name: cellTxt(sh, i, r.map.name), qty, sell: cellNum(sh, i, r.map.sell), manual: null });
   }
   if (!lines.length) return toast('Không có dòng nào có mã hàng', 'bad');
-  S.invoice = { fileName, lines, orig: lines.map(l => ({ id: l.id, code: l.code, qty: l.qty })), origFull: JSON.parse(JSON.stringify(lines)) };
+  S.invoice = { fileName, lines, orig: lines.map(l => ({ id: l.id, code: l.code, qty: l.qty })), origFull: JSON.parse(JSON.stringify(lines)), sheetName: sheets.length > 1 ? sh.name : null };
+  S.invSrc = list.length > 1 ? { inv: S.invoice, sheets, list, cur: r.sheetIdx } : null; // chỉ giữ trong bộ nhớ, tải lại trang thì mất
   S.invFilter = 'all';
   $('#invSearch').value = '';
   saveInvoice();
   renderInvoice();
-  toast(`Đã đọc ${lines.length} dòng hóa đơn`, 'ok');
+  toast(`Đã đọc ${lines.length} dòng hóa đơn${S.invoice.sheetName ? ` từ sheet “${S.invoice.sheetName}”` : ''}`, 'ok');
 }
 function computeInvoice() {
   const ix = priceIndex(defaultPriceId('inv'));
@@ -875,7 +896,22 @@ function computeInvoice() {
   return { rows, total, qty, miss, sellTotal, sellMiss, profit: profitAcc.v, profitSell, profitSkip };
 }
 const pct = (a, b) => b ? (a / b * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%' : '';
+function renderInvSheet() {
+  const el = $('#invSheet'), inv = S.invoice, src = S.invSrc && S.invSrc.inv === inv ? S.invSrc : null;
+  el.classList.toggle('hide', !(inv && inv.sheetName));
+  if (!inv || !inv.sheetName) return;
+  if (!src) { el.innerHTML = `📑 Đang tính theo sheet <b>${esc(inv.sheetName)}</b>`; return; }
+  el.innerHTML = `<label class="row" style="gap:8px">📑 File có ${src.list.length} sheet tính được. Đang tính theo sheet: <select>${src.list.map(x => `<option value="${x.i}">${esc(x.name)} (${x.n.toLocaleString('vi-VN')} mã, cột “${esc(x.qtyCol)}”)</option>`).join('')}</select></label>`;
+  const sel = $('select', el);
+  sel.value = src.cur;
+  sel.onchange = async () => {
+    const to = +sel.value;
+    if (diffLines(inv.orig, inv.lines).any && !await confirmBox('Đổi sheet sẽ bỏ các chỉnh sửa vừa làm trên hóa đơn này.', 'Đổi sheet')) { sel.value = src.cur; return; }
+    loadInvoice(src.sheets, inv.fileName, to);
+  };
+}
 function renderInvoice() {
+  renderInvSheet();
   const has = !!S.invoice;
   $('#invResult').classList.toggle('hide', !has);
   $('#invClear').classList.toggle('hide', !has);
