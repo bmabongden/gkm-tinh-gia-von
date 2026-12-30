@@ -4,55 +4,72 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#262f86">
+<meta name="theme-color" content="#161e60">
 <title>Bộ nhựa Honda | Gia Khánh Motor</title>
-<link rel="icon" href="icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Gia Khánh Motor">
+<link rel="manifest" href="manifest.json">
+<link rel="preload" href="bvp-latin-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="shop">
-  <img class="logo" src="logo.webp" alt="Gia Khánh Motor" width="560" height="118">
-  <a href="https://maps.app.goo.gl/W7eg1uNwUqaD3dRk6" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg><span>Số 62, tổ dân phố số 5,<br>xã Hải Tiến, tỉnh Ninh Bình</span></a>
-  <a href="tel:0398478910"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg><b>0398 478 910</b></a>
+  <div class="top">
+    <button id="back" hidden aria-label="Quay lại danh sách"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <a class="logo" href="#" aria-label="Gia Khánh Motor, về trang chủ"><img src="logo-trang.webp" alt="" width="664" height="124"></a>
+    <span class="tel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg><b>0398 478 910</b></span>
+  </div>
+  <p class="adr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg><span>Số 62, tổ dân phố số 5, xã Hải Tiến, tỉnh Ninh Bình</span></p>
+  <a class="web" href="https://giakhanhmotor.com" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5.5 5 12.5 0 18M12 3c-5 5.5-5 12.5 0 18"/></svg>giakhanhmotor.com</a>
+  <p class="hero">Tra giá bộ nhựa<br>Honda chính hãng</p>
+  <div id="bar" hidden><span id="who"></span><span id="left"></span></div>
 </header>
-<div id="bar" hidden>
-  <button id="back" hidden aria-label="Quay lại danh sách">←</button>
-  <div><span id="who"></span><span id="left"></span></div>
-</div>
 
 <main id="login" hidden>
   <form id="loginForm">
-    <h1>Tra giá bộ nhựa theo xe</h1>
-    <p>Nhập mã Gia Khánh Motor đã gửi cho bạn. Mã dùng trong 12 giờ, trên 1 điện thoại.</p>
-    <label for="code">Mã bí mật</label>
-    <input id="code" name="code" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="VD: ABC-234" required>
+    <h1>Nhập mã để xem giá</h1>
+    <p>Mã gồm 6 chữ số, Gia Khánh Motor đã gửi cho bạn qua Zalo.</p>
+    <div class="otp">
+      <input id="code" name="code" aria-label="Mã bí mật, 6 chữ số" inputmode="numeric" autocomplete="one-time-code" autocorrect="off" spellcheck="false" required>
+      <div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
     <p id="loginErr" class="err" role="alert"></p>
-    <button class="btn pri" type="submit">Vào xem</button>
+    <button class="btn pri" type="submit">Vào xem giá</button>
+    <p class="hint">Mỗi mã dùng trong 12 giờ, trên 1 điện thoại.</p>
   </form>
 </main>
 
 <main id="list" hidden>
   <div class="find">
-    <input id="q" type="search" placeholder="Tìm tên xe, đời xe. VD: vision 2021" aria-label="Tìm tên xe, đời xe" autocomplete="off">
+    <input id="q" type="search" placeholder="Tìm xe, ví dụ: vision 2021" aria-label="Tìm tên xe, đời xe" autocomplete="off">
     <button id="picked" hidden></button>
+    <span id="ring" hidden></span>
   </div>
+  <div class="head"><h2>Chọn dòng xe</h2><button id="all"></button></div>
   <div id="chips"></div>
-  <p id="count" role="status"></p>
+  <h2 id="count" role="status"></h2>
   <div id="grid"></div>
   <button id="more" class="btn" hidden>Xem thêm</button>
 </main>
 
 <main id="kit" hidden></main>
+<div id="buy" hidden></div>
 
 <footer id="notes" hidden>
-  <h2>Thông tin cần biết</h2>
   <dl>
-    <dt>Khả năng lắp lẫn</dt><dd>Các bộ nhựa cùng dòng xe, cùng đời có thể lắp thay thế cho nhau, không phụ thuộc vào màu sắc.</dd>
-    <dt>Giá tham khảo</dt><dd>Trang này phục vụ tra cứu, không phải website bán hàng. Quý khách vui lòng liên hệ qua Zalo để được xác nhận giá và tình trạng hàng chính xác tại thời điểm đặt mua.</dd>
-    <dt>Nguồn gốc sản phẩm</dt><dd>Sản phẩm chính hãng Honda, có đầy đủ hóa đơn và chứng từ VAT.</dd>
-    <dt>Bản quyền</dt><dd>Phần mềm do Gia Khánh Motor phân phối độc quyền. Nghiêm cấm sao chép dưới mọi hình thức.</dd>
+    <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg><dt>Khả năng lắp lẫn</dt><dd>Các bộ nhựa cùng dòng xe, cùng đời có thể lắp thay thế cho nhau, không phụ thuộc vào màu sắc.</dd></div>
+    <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.500" cy="8.500" r="1.300"/></svg><dt>Giá tham khảo</dt><dd>Trang này phục vụ tra cứu, không phải website bán hàng. Quý khách vui lòng nhắn Zalo để được xác nhận giá và tình trạng hàng chính xác.</dd></div>
+    <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.500c0 4.500-3 7.700-7 9.500-4-1.800-7-5-7-9.500V6z"/><path d="M8.800 12l2.200 2.200 4.200-4.400"/></svg><dt>Nguồn gốc sản phẩm</dt><dd>Sản phẩm chính hãng Honda, có đầy đủ hóa đơn và chứng từ VAT.</dd></div>
   </dl>
   <p id="upd"></p>
+  <section class="sign">
+    <a href="#" aria-label="Gia Khánh Motor, về trang chủ"><img src="logo-trang.webp" alt="" width="664" height="124" loading="lazy"></a>
+    <p class="tl">0398 478 910</p>
+    <p>Số 62, tổ dân phố số 5, xã Hải Tiến, tỉnh Ninh Bình</p>
+    <a class="web" href="https://giakhanhmotor.com" target="_blank" rel="noopener">giakhanhmotor.com</a>
+    <p class="cr">Phần mềm thuộc bản quyền của Gia Khánh Motor, nghiêm cấm sao chép dưới mọi hình thức.</p>
+  </section>
 </footer>
 <div id="toast" role="status"></div>
 <script src="khach.js"></script>
