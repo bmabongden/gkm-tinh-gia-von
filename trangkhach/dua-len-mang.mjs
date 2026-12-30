@@ -18,7 +18,7 @@ function wr(args, { input, quiet, ok } = {}) {
   return r;
 }
 cpSync(join(here, 'public'), join(work, 'public'), { recursive: true });
-if (/not authenticated/i.test((r => r.stdout + r.stderr)(wr(['whoami'], { quiet: true, ok: true })))) wr(['login']);
+if (/not authenticated/i.test((r => r.stdout + r.stderr)(wr(['whoami'], { quiet: true, ok: true })))) wr(['login', '--scopes', 'account:read', 'user:read', 'pages:write', 'd1:write']); // chỉ xin đúng quyền cần, không xin quyền thanh toán
 const list = () => { const o = wr(['d1', 'list', '--json'], { quiet: true }).stdout; return JSON.parse(o.slice(o.indexOf('['))).find(d => d.name === NAME); };
 let db = list();
 if (!db) { wr(['d1', 'create', NAME, '--location', 'apac']); db = list(); }
