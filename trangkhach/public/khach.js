@@ -16,13 +16,16 @@ async function api(path, data) {
   let r, o;
   try { r = await fetch('/api/' + path, data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}); o = await r.json(); }
   catch { throw new Error('Mạng đang yếu, vui lòng thử lại.'); }
-  if (!r.ok) { if (r.status === 401) showLogin(st.me ? o.error : ''); throw Object.assign(new Error(o.error), { status: r.status }); }
+  if (!r.ok) { if (r.status === 401) o.done ? lock(o.error) : showLogin(st.me ? o.error : ''); throw Object.assign(new Error(o.error), { status: r.status }); }
   return o;
 }
 const view = id => { for (const v of ['login', 'list', 'kit']) $('#' + v).hidden = v !== id; $('#back').hidden = id !== 'kit'; $('#notes').hidden = $('#bar').hidden = id === 'login'; $('#buy').hidden = true; document.body.dataset.v = id; };
 
 /* ---------- đăng nhập ---------- */
-function showLogin(msg) { st.me = null; $('#left').textContent = ''; view('login'); $('#loginErr').textContent = msg || ''; }
+function showLogin(msg) { st.me = null; $('#left').textContent = ''; view('login'); $('#loginErr').textContent = msg || ''; $('#ask').hidden = !msg; }
+/** Mã hết lượt: về màn hình nhập mã, quên luôn xe đang mở để mã mới không tự mất 1 lượt */
+const over = () => st.me && st.me.max && st.me.seen >= st.me.max;
+function lock(msg) { const max = st.me && st.me.max; st.kit = null; history.replaceState(null, '', location.pathname); $('#kit').innerHTML = ''; showLogin(msg || `Mã này đã xem đủ ${max} xe nên đã khóa. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.`); scrollTo(0, 0); }
 const boxes = () => { const v = $('#code').value, on = document.activeElement === $('#code'); $$('.otp i').forEach((b, i) => { b.textContent = v[i] || ''; b.className = on && i === Math.min(v.length, 5) ? 'on' : ''; }); };
 $('#code').oninput = e => {
   // khách dán cả tin nhắn thì tự lấy đúng mã trong đó
@@ -94,6 +97,7 @@ $$('a[href="#"]').forEach(a => a.onclick = e => {
 function route() {
   if (!st.me) return;
   const m = location.hash.match(/^#xe=(.+)$/);
+  if (over() && !(m && m[1] === encodeURIComponent(st.me.last))) return lock();
   if (m) { let id = m[1]; try { id = decodeURIComponent(id); } catch { } return openKit(id); }
   st.kit = null; view('list'); draw(); scrollTo(0, st.scroll);
 }
@@ -105,7 +109,7 @@ async function openKit(id) {
   let k;
   try { k = await api('kit?id=' + encodeURIComponent(id)); }
   catch (e) { if (st.me) $('#kit').innerHTML = `<div class="stop"><p>${esc(e.message)}</p>${e.status === 429 ? `<a class="btn pri" href="https://zalo.me/${esc(st.me.zalo)}" target="_blank" rel="noopener">Nhắn Zalo Gia Khánh Motor</a>` : ''}</div>`; return; }
-  if (st.me) { st.me.seen = k.seen; tick(); }
+  if (st.me) { st.me.seen = k.seen; st.me.last = k.id; tick(); }
   if (location.hash !== '#xe=' + encodeURIComponent(id)) return;
   k.on = new Set(k.opts.filter(o => o.on).map(o => o.id)); k.pic = 0; k.seq = 0; st.kit = k;
   const I = { copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>', ok: '<path d="M5 12.5l4.500 4.500L19 7.500"/>', go: '<path d="M4 12h15M13 6l6 6-6 6"/>', chat: '<path d="M21 11.500a8.500 8 0 0 1-12.400 7.100L3.500 20l1.500-4.200A8 8 0 1 1 21 11.500z"/>' };
@@ -149,7 +153,7 @@ function paint(total, miss, n) {
   $('b', b).textContent = total > 0 ? money(total) : 'Nhắn Zalo để có giá';
   $('span', b).innerHTML = `<small>Khoảng </small><strong>${n}</strong><small> chi tiết</small>`; b.classList.toggle('none', !(total > 0));
   const up = total > 0 ? unpicked() : [];
-  $('#tip').innerHTML = [up.length && `<button>Giá đang cộng cả ${esc(up[0].choices.map(c => c.label).join(' và '))}. Bấm để chọn 1 loại.</button>`, miss && total > 0 && `Chưa gồm ${miss} món đang cập nhật giá.`].filter(Boolean).join(' ');
+  $('#tip').innerHTML = [over() && '<b>Đây là xe cuối của mã này, thoát ra là mã khóa.</b>', up.length && `<button>Giá đang cộng cả ${esc(up[0].choices.map(c => c.label).join(' và '))}. Bấm để chọn 1 loại.</button>`, miss && total > 0 && `Chưa gồm ${miss} món đang cập nhật giá.`].filter(Boolean).join(' ');
   const go = $('#tip button'); if (go) go.onclick = () => { const f = $(`[data-f="${st.kit.fams.indexOf(up[0])}"]`); scrollTo({ top: f.getBoundingClientRect().top + scrollY - 170, behavior: 'smooth' }); };
   marks();
 }
