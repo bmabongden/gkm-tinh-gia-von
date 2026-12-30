@@ -29,14 +29,14 @@ function tick() {
   if (!st.me) return;
   const m = Math.ceil((st.me.expires - Date.now()) / 60000);
   if (m <= 0) return showLogin('Mã đã hết hạn. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
-  $('#left').textContent = (st.me.max ? `${st.me.seen}/${st.me.max} xe · ` : '') + 'còn ' + (m > 90 ? Math.round(m / 60) + ' giờ' : m + ' phút');
+  $('#left').textContent = `Đã xem giá ${st.me.seen}${st.me.max ? '/' + st.me.max : ''} xe · còn ` + (m > 90 ? Math.round(m / 60) + ' giờ' : m + ' phút');
 }
 setInterval(tick, 30000);
 async function start() {
   st.me = await api('me');
   st.kits = (await api('list')).map(k => ({ ...k, s: strip(k.name + ' ' + k.groups.join(' ')) }));
   $('#upd').textContent = st.me.at ? 'Giá tham khảo cập nhật ' + new Date(st.me.at).toLocaleDateString('vi-VN') : '';
-  const c = st.me.code; $('#who').innerHTML = `Mã <b>${esc(c.slice(0, 3) + '-' + c.slice(3))}</b>${st.me.note ? ' · ' + esc(st.me.note) : ''}`;
+  const c = st.me.code; $('#who').innerHTML = `Mã <b>${esc(c.slice(0, 3) + '-' + c.slice(3))}</b>`;
   tick(); chips(); route();
 }
 

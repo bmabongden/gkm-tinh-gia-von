@@ -5,7 +5,8 @@
 const DAY = 24 * 3600 * 1000;
 const LIFE = 12 * 3600 * 1000; // mỗi mã dùng được 12 giờ kể từ lúc phát
 const FAIL_WINDOW = 15 * 60 * 1000, FAIL_MAX = 20; // số lần nhập sai mã cho mỗi địa chỉ mạng
-const KIT_MAX = 10; // mỗi mã xem giá được bấy nhiêu xe khác nhau, trừ khi lúc phát chọn số khác hoặc không giới hạn
+const ZALO = '0398478910'; // Zalo của shop nhận tin khách
+const KIT_MAX = 20; // mỗi mã xem giá được bấy nhiêu xe khác nhau, trừ khi lúc phát chọn số khác hoặc không giới hạn
 const VIEW_MAX = 600; // số lượt tính giá tối đa của 1 thiết bị (mã không giới hạn thì không áp dụng)
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // bỏ 0 O 1 I L cho khỏi nhầm
 const COOKIE = 'gkm_s';
@@ -48,7 +49,7 @@ function newCode() {
 const cookieOf = rq => { const m = (rq.headers.get('Cookie') || '').match(new RegExp('(?:^|;\\s*)' + COOKIE + '=([a-f0-9]{64})')); return m ? m[1] : null; };
 async function session(rq, db) {
   const t = cookieOf(rq);
-  const s = t && await db.prepare('SELECT s.t, s.views, c.code, c.note, c.expires, l.max, (SELECT COUNT(*) FROM seen WHERE code = c.code) seen FROM sess s JOIN codes c ON c.code = s.code LEFT JOIN lim l ON l.code = c.code WHERE s.t = ? AND c.revoked = 0 AND c.expires > ?').bind(await sha(t), Date.now()).first();
+  const s = t && await db.prepare('SELECT s.t, s.views, c.code, c.expires, l.max, (SELECT COUNT(*) FROM seen WHERE code = c.code) seen FROM sess s JOIN codes c ON c.code = s.code LEFT JOIN lim l ON l.code = c.code WHERE s.t = ? AND c.revoked = 0 AND c.expires > ?').bind(await sha(t), Date.now()).first();
   if (!s) throw new Err(401, 'Mã đã hết hạn hoặc chưa nhập mã. Vui lòng nhập mã mới.');
   return s;
 }
@@ -206,7 +207,7 @@ export default {
       if (p.startsWith('/api/') || p.startsWith('/img/')) {
         const s = await session(rq, db);
         if (p.startsWith('/img/')) return await image(db, p.slice(5));
-        if (p === '/api/me') { const m = await metaAll(db); return json({ ok: true, expires: s.expires, code: s.code, note: s.note || '', max: s.max || 0, seen: s.seen, zalo: m.zalo || '', at: +m.at || 0 }); }
+        if (p === '/api/me') { const m = await metaAll(db); return json({ ok: true, expires: s.expires, code: s.code, max: s.max || 0, seen: s.seen, zalo: m.zalo || ZALO, at: +m.at || 0 }); }
         if (p === '/api/list') { const r = await db.prepare("SELECT json FROM lists WHERE ver = (SELECT v FROM meta WHERE k = 'ver')").first(); return json(r ? r.json : '[]'); }
         if (p === '/api/kit') return await kitView(db, s, u.searchParams.get('id'));
         if (p === '/api/total' && rq.method === 'POST') { const b = await body(rq), k = await loadKit(db, b.id); await countView(db, s, k.id); return json(total(k, new Set(Array.isArray(b.on) ? b.on : []))); }
