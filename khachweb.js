@@ -38,9 +38,10 @@
   /** Dữ liệu 1 bộ. Giá tổng ban đầu bằng đúng giá bán bộ mà máy nhân viên đang thấy (giá vốn × hệ số). */
   function kitData(k, factor) {
     const c = computeKit(k), sell = r => r.amount == null ? null : r.amount * factor;
+    const verIds = new Set(c.notes.verList.flatMap(g => g.ids)); // 125 / 150, có tem / không tem…
     const opts = [], optOf = new Map(); let base = 0, miss = 0, n = 0;
     c.rows.forEach(r => {
-      const kind = r.warn && (r.warn.kind === 'rare' || r.warn.kind === 'ver') ? r.warn.kind : isTrunkCode(r.p.code) ? 'trunk' : null;
+      const wk = r.warn && r.warn.kind, kind = wk === 'rare' || wk === 'ver' ? wk : verIds.has(r.p.id) ? 'ver' : isTrunkCode(r.p.code) ? 'trunk' : null;
       if (r.off && !kind) return; // món anh đã gạt hẳn, khách không cần biết
       n++;
       if (!kind) { if (r.amount == null) miss++; else base += sell(r); return; }

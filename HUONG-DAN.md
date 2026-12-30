@@ -53,6 +53,7 @@ App chỉ dùng **một** bảng giá vốn bộ nhựa (bảng giá Honda). Ở
 App lấy cột **Ghi chú** trong file bộ nhựa Honda và hiện ngay cạnh tên chi tiết:
 - ⚠️ đỏ: mã ghi **ít dùng / ít bán / không bán**, nên gạt bỏ trừ khi khách cần.
 - 🔀 vàng: mã **theo phiên bản xe** (SH 125 / SH 150, đĩa / cơ, CBS / ABS, có tem / không tem…). File thường liệt kê cả các loại nên cộng hết là tính tiền 2 lần.
+- 🏷️ Có tem / Không tem: mã ghi “Có tem”, “Ko tem”, “0 tem”… (kể cả mã cùng vị trí không ghi tem, vd “Cánh trong phải” đi cặp “Cánh trong 0 tem phải”) được gom thành 2 loại. Bộ có cả hai loại thì khung cảnh báo có nút **Chỉ giữ loại này** cho Có tem và Không tem, giống chọn SH 125 / SH 150.
 - ⧉ vàng: 2 mã cùng tên chi tiết và cùng 5 số đầu mã (cùng một chi tiết, khác màu / đời) trong một bộ. Cặp trái / phải không bị báo trùng.
 - 📝 xanh: ghi chú khác (Cánh yếm phải, Gầm nằm…), chỉ để biết.
 - ♻️ xanh nhạt: mã **dùng chung** (lấy từ cột Thay thế).
