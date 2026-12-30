@@ -70,6 +70,8 @@ async function login(rq, db) {
     throw new Err(403, 'Mã không đúng. Vui lòng kiểm tra lại mã Gia Khánh Motor đã gửi.');
   }
   if (c.expires <= now) throw new Err(403, 'Mã này đã hết hạn (mỗi mã dùng trong 12 giờ). Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
+  const l = await db.prepare('SELECT max, (SELECT COUNT(*) FROM seen WHERE code = lim.code) n FROM lim WHERE code = ?').bind(code).first();
+  if (l && l.max && l.n >= l.max) throw full();
   // máy đã đăng nhập mã này rồi thì vào lại, không tính thêm thiết bị
   const old = cookieOf(rq);
   if (old && await db.prepare('SELECT 1 x FROM sess WHERE t = ? AND code = ?').bind(await sha(old), code).first()) return json({ ok: true, expires: c.expires });
@@ -79,12 +81,16 @@ async function login(rq, db) {
   if (!ins.meta.changes) throw new Err(403, 'Mã này đã được dùng trên thiết bị khác. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
   return json({ ok: true, expires: c.expires }, 200, { 'Set-Cookie': `${COOKIE}=${t}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.floor((c.expires - now) / 1000)}` });
 }
-/** Đếm theo số XE khác nhau: mở lại xe đã xem hoặc gạt món trong xe đó không mất thêm lượt. Trả về số xe đã xem. */
+const full = () => new Err(401, `Mã bảo mật này đã đạt giới hạn. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.`, { done: true });
+/** Đếm theo số XE khác nhau: mở lại xe đã xem hoặc gạt món trong xe đó không mất thêm lượt. Trả về số xe đã xem.
+ * Đủ lượt thì mã khóa, chỉ còn xe xem sau cùng là dùng tiếp được (để khách kịp chọn món, copy). */
 const countView = async (db, s, { id, name }) => {
   const now = Date.now(), add = await db.prepare('INSERT OR IGNORE INTO seen (code, kit, at) SELECT ?1, ?2, ?4 WHERE ?3 = 0 OR (SELECT COUNT(*) FROM seen WHERE code = ?1) < ?3').bind(s.code, id, s.max || 0, now).run();
   if (add.meta.changes) await db.prepare('INSERT INTO pop (kit, day, name, n) VALUES (?, ?, ?, 1) ON CONFLICT (kit, day) DO UPDATE SET n = n + 1, name = excluded.name').bind(id, vnDay(now), name).run();
-  if (!add.meta.changes && !await db.prepare('SELECT 1 x FROM seen WHERE code = ? AND kit = ?').bind(s.code, id).first())
-    throw new Err(429, `Mã này đã xem đủ ${s.max} xe. Bạn vẫn mở lại được các xe đã xem. Muốn xem thêm, vui lòng nhắn Gia Khánh Motor để lấy mã mới.`);
+  if (!add.meta.changes) {
+    const k = await db.prepare('SELECT at, (SELECT MAX(at) FROM seen WHERE code = ?1) last, (SELECT COUNT(*) FROM seen WHERE code = ?1) n FROM seen WHERE code = ?1 AND kit = ?2').bind(s.code, id).first();
+    if (!k || (s.max && k.n >= s.max && k.at !== k.last)) throw full();
+  }
   const r = await db.prepare('UPDATE sess SET views = views + 1 WHERE t = ? AND views < ?').bind(s.t, s.max === 0 ? 1e9 : VIEW_MAX).run();
   if (!r.meta.changes) throw new Err(429, 'Đã xem quá nhiều lượt với mã này. Vui lòng nhắn Gia Khánh Motor.');
   return s.seen + (add.meta.changes ? 1 : 0);
@@ -282,8 +288,8 @@ export default {
       if (p.startsWith('/api/') || p.startsWith('/img/')) {
         const s = await session(rq, db);
         if (p.startsWith('/img/')) return await image(db, p.slice(5));
-        if (p === '/api/me') { const m = await metaAll(db); return json({ ok: true, now: Date.now(), expires: s.expires, code: s.code, max: s.max || 0, seen: s.seen, zalo: m.zalo || ZALO, at: +m.at || 0 }); }
-        if (p === '/api/list') { const r = await db.prepare("SELECT json FROM lists WHERE ver = (SELECT v FROM meta WHERE k = 'ver')").first(); return json(r ? r.json : '[]'); }
+        if (p === '/api/me') { const m = await metaAll(db), done = !!s.max && s.seen >= s.max, last = done && await db.prepare('SELECT kit FROM seen WHERE code = ? ORDER BY at DESC LIMIT 1').bind(s.code).first(); return json({ ok: true, last: last ? last.kit : '', now: Date.now(), expires: s.expires, code: s.code, max: s.max || 0, seen: s.seen, zalo: m.zalo || ZALO, at: +m.at || 0 }); }
+        if (p === '/api/list') { if (s.max && s.seen >= s.max) return json('[]'); const r = await db.prepare("SELECT json FROM lists WHERE ver = (SELECT v FROM meta WHERE k = 'ver')").first(); return json(r ? r.json : '[]'); }
         if (p === '/api/kit') return await kitView(db, s, u.searchParams.get('id'));
         if (p === '/api/total' && rq.method === 'POST') { const b = await body(rq), k = await loadKit(db, b.id); if (b.v && b.v !== k.v) throw new Err(409, 'Bảng giá vừa được cập nhật, trang đã tải lại xe này. Vui lòng chọn lại.'); await countView(db, s, k); return json(total(k, new Set(Array.isArray(b.on) ? b.on : []))); }
         throw new Err(404, 'Không có trang này');
