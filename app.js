@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '4.0';
+const APP_VERSION = '4.1';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -2305,6 +2305,12 @@ async function init() {
   $('#kitSessSel').onchange = renderKits;
   $('#kitPriceUpd').onclick = updKitPrice;
   let kt; $('#kitSearch').oninput = () => { clearTimeout(kt); kt = setTimeout(renderKits, 120); };
+  // dán nguyên tin khách gửi từ trang khách (tên xe + link): mở đúng bộ đó, không có thì tìm theo tên
+  $('#kitSearch').addEventListener('paste', e => {
+    const t = (e.clipboardData || window.clipboardData).getData('text'), m = t.match(/\/xe\/([\w-]{4,40})/); if (!m) return;
+    e.preventDefault(); e.target.value = t.trim().split(/\r?\n/)[0].replace(/https?:\S+/g, '').trim(); renderKits();
+    const s = S.kits.find(x => x.kits.some(k => k.id === m[1])); if (s) openKit(s.id, m[1]);
+  });
   $('#kitBack').onclick = closeKit;
   $('#kdPrint').onclick = printKitQuote;
   $('#kdImgQuote').onclick = quoteImage;

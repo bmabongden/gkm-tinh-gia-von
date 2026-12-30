@@ -112,10 +112,10 @@
 
   /* ---------- cửa sổ Trang khách ---------- */
   const show = c => c.slice(0, 3) + '-' + c.slice(3);
-  const msgOf = (code, exp) => `Gia Khánh Motor gửi bạn link tự tra giá bộ nhựa Honda:\n${cfg().url || DEF_URL}\nMã bí mật: ${show(code)}\nMã dùng đến ${fmtTime(exp)}, chỉ dùng trên 1 điện thoại.`;
-  const copyMsg = async (code, exp) => {
-    try { await navigator.clipboard.writeText(msgOf(code, exp)); toast('Đã chép link và mã. Mở Zalo rồi nhấn Ctrl+V.', 'ok', 4000); }
-    catch { modal({ title: 'Tin nhắn gửi khách', body: `<textarea rows="5" style="width:100%">${esc(msgOf(code, exp))}</textarea>`, buttons: [{ text: 'Đóng', cls: 'pri' }] }); }
+  const msgOf = (code, exp, max) => `Gia Khánh Motor gửi bạn link tự tra giá bộ nhựa Honda:\n${cfg().url || DEF_URL}\nMã bí mật: ${show(code)}\nMã dùng đến ${fmtTime(exp)}, chỉ dùng trên 1 điện thoại${max ? `, xem giá được ${max} xe` : ''}.`;
+  const copyMsg = async (code, exp, max) => {
+    try { await navigator.clipboard.writeText(msgOf(code, exp, max)); toast('Đã chép link và mã. Mở Zalo rồi nhấn Ctrl+V.', 'ok', 4000); }
+    catch { modal({ title: 'Tin nhắn gửi khách', body: `<textarea rows="5" style="width:100%">${esc(msgOf(code, exp, max))}</textarea>`, buttons: [{ text: 'Đóng', cls: 'pri' }] }); }
   };
   const stale = () => { const t = Math.max(0, ...S.prices.map(p => p.updatedAt || p.createdAt || 0), ...S.kits.map(s => s.createdAt || 0)), l = cfg().last; return !l || t > l.at; };
   async function open() {
@@ -124,6 +124,7 @@
     await modal({
       title: '🌐 Trang khách', wide: true, buttons: [{ text: 'Đóng', value: null }],
       body: `<div class="row"><input type="text" data-note placeholder="Tên khách (không bắt buộc)" class="grow" maxlength="80"><button class="btn pri" data-new>🎫 Phát mã mới</button></div>
+        <div class="row" style="margin-top:8px"><label class="row" style="gap:8px">Xem giá tối đa <input type="number" data-max min="1" max="9999" step="1" value="10" style="width:80px"> xe</label><label class="row" style="gap:6px;margin-left:12px"><input type="checkbox" data-unl> Không giới hạn</label></div>
         <div data-out></div><div data-list style="margin-top:12px" class="small muted">Đang tải…</div>
         <hr style="border:0;border-top:1px solid #e2e8f0;margin:16px 0 12px">
         <div class="row" style="justify-content:space-between"><div><b>Dữ liệu trên trang khách</b><div class="small muted" data-info></div></div><button class="btn" data-pub>⬆️ Cập nhật trang khách</button></div>
@@ -134,18 +135,21 @@
         const draw = st => {
           q('[data-info]').innerHTML = (st.at ? `${st.count} bộ, cập nhật lúc ${fmtTime(st.at)}.` : 'Chưa đưa dữ liệu lên.') + (st.at && stale() ? ' <b style="color:var(--warn)">Bảng giá hoặc bộ nhựa trên máy đã đổi, nên cập nhật lại.</b>' : '');
           if (document.activeElement !== q('[data-zalo]')) q('[data-zalo]').value = st.zalo;
-          q('[data-list]').innerHTML = st.codes.length ? `<div class="tblwrap" style="max-height:40vh"><table><thead><tr><th>Mã</th><th>Khách</th><th>Hạn đến</th><th>Đã dùng</th><th></th></tr></thead><tbody>${st.codes.map((c, i) => `<tr><td class="code">${show(c.code)}</td><td>${esc(c.note)}</td><td>${fmtTime(c.expires)}</td><td>${c.dev ? `Đã vào, ${c.views} lượt xem giá` : 'Chưa vào'}</td><td style="white-space:nowrap"><button class="btn sm" data-cp="${i}">📋 Chép</button> ${c.dev ? `<button class="btn sm" data-rs="${i}" title="Khách đổi điện thoại hoặc đổi trình duyệt: cho mã này đăng nhập lại từ đầu">🔁 Cho đổi máy</button> ` : ''}<button class="btn sm bad" data-rv="${i}">Khóa mã</button></td></tr>`).join('')}</tbody></table></div>` : 'Chưa có mã nào còn hạn.';
-          $$('[data-cp]', mb).forEach(b => b.onclick = () => { const c = st.codes[+b.dataset.cp]; copyMsg(c.code, c.expires); });
+          q('[data-list]').innerHTML = st.codes.length ? `<div class="tblwrap" style="max-height:40vh"><table><thead><tr><th>Mã</th><th>Khách</th><th>Hạn đến</th><th>Đã dùng</th><th></th></tr></thead><tbody>${st.codes.map((c, i) => `<tr><td class="code">${show(c.code)}</td><td>${esc(c.note)}</td><td>${fmtTime(c.expires)}</td><td>${c.dev ? `Đã xem ${c.max ? `${c.seen}/${c.max}` : c.seen} xe${c.max ? '' : ' (không giới hạn)'}` : 'Chưa vào'}</td><td style="white-space:nowrap"><button class="btn sm" data-cp="${i}">📋 Chép</button> ${c.dev ? `<button class="btn sm" data-rs="${i}" title="Khách đổi điện thoại hoặc đổi trình duyệt: cho mã này đăng nhập lại từ đầu">🔁 Cho đổi máy</button> ` : ''}<button class="btn sm bad" data-rv="${i}">Khóa mã</button></td></tr>`).join('')}</tbody></table></div>` : 'Chưa có mã nào còn hạn.';
+          $$('[data-cp]', mb).forEach(b => b.onclick = () => { const c = st.codes[+b.dataset.cp]; copyMsg(c.code, c.expires, c.max); });
           $$('[data-rs]', mb).forEach(b => b.onclick = () => call('reset', { code: st.codes[+b.dataset.rs].code }).then(() => { toast('Khách nhập lại mã này trên máy mới được rồi', 'ok', 4000); return load(); }).catch(fail));
           $$('[data-rv]', mb).forEach(b => b.onclick = () => call('revoke', { code: st.codes[+b.dataset.rv].code }).then(() => { toast('Đã khóa mã', 'ok'); return load(); }).catch(fail));
         };
         const load = async () => { try { draw(await call('status')); } catch (e) { q('[data-list]').innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`; } };
+        q('[data-unl]').onchange = e => { q('[data-max]').disabled = e.target.checked; };
         q('[data-new]').onclick = async () => {
+          const maxKit = q('[data-unl]').checked ? 0 : Math.floor(+q('[data-max]').value);
+          if (!q('[data-unl]').checked && !(maxKit >= 1 && maxKit <= 9999)) { toast('Nhập số xe được xem giá từ 1 trở lên, hoặc tích Không giới hạn', 'bad', 4500); q('[data-max]').focus(); return; }
           const b = q('[data-new]'); b.disabled = true;
           try {
-            const r = await call('codes', { note: q('[data-note]').value.trim(), maxDev: 1 }); q('[data-note]').value = '';
-            q('[data-out]').innerHTML = `<div class="row" style="margin-top:12px;padding:12px;border-radius:12px;background:var(--pri-soft)"><b style="font:700 30px Consolas,monospace;letter-spacing:.06em">${show(r.code)}</b><span class="small muted grow">Dùng đến ${fmtTime(r.expires)}, trên 1 điện thoại</span><button class="btn pri" data-cpn>📋 Chép link và mã gửi khách</button></div>`;
-            q('[data-cpn]').onclick = () => copyMsg(r.code, r.expires); await load();
+            const r = await call('codes', { note: q('[data-note]').value.trim(), maxDev: 1, maxKit }); q('[data-note]').value = ''; q('[data-max]').value = 10; q('[data-max]').disabled = q('[data-unl]').checked = false;
+            q('[data-out]').innerHTML = `<div class="row" style="margin-top:12px;padding:12px;border-radius:12px;background:var(--pri-soft)"><b style="font:700 30px Consolas,monospace;letter-spacing:.06em">${show(r.code)}</b><span class="small muted grow">Dùng đến ${fmtTime(r.expires)}, trên 1 điện thoại, xem giá ${r.max ? `tối đa ${r.max} xe` : 'không giới hạn'}</span><button class="btn pri" data-cpn>📋 Chép link và mã gửi khách</button></div>`;
+            q('[data-cpn]').onclick = () => copyMsg(r.code, r.expires, r.max); await load();
           } catch (e) { fail(e); }
           b.disabled = false;
         };
