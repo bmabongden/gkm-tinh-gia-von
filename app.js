@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '3.9';
+const APP_VERSION = '4.0';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -81,10 +81,10 @@ async function selfUpdate(tag) {
   } catch { }
   busy('Đang tải bản mới…');
   try {
-    let files = ['index.html', 'app.js', 'nhandien.js', 'sw.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'gkm.ico', 'tao-bieu-tuong.bat', 'HUONG-DAN.md', 'README.md', 'lib/xlsx.full.min.js', 'lib/jszip.min.js', 'tonkho/gkm-tonkho.ps1', 'tonkho/chay-an.vbs', 'tonkho/cai-dat.bat', 'tonkho/go-cai-dat.bat'];
+    let files = ['index.html', 'app.js', 'nhandien.js', 'khachweb.js', 'sw.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'gkm.ico', 'tao-bieu-tuong.bat', 'HUONG-DAN.md', 'README.md', 'lib/xlsx.full.min.js', 'lib/jszip.min.js', 'tonkho/gkm-tonkho.ps1', 'tonkho/chay-an.vbs', 'tonkho/cai-dat.bat', 'tonkho/go-cai-dat.bat'];
     try {
       const r = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${encodeURIComponent(tag)}?recursive=1`, { cache: 'no-store' });
-      if (r.ok) files = (await r.json()).tree.filter(x => x.type === 'blob' && !x.path.startsWith('.')).map(x => x.path);
+      if (r.ok) files = (await r.json()).tree.filter(x => x.type === 'blob' && !x.path.startsWith('.') && !x.path.startsWith('trangkhach/')).map(x => x.path);
     } catch { /* dùng danh sách mặc định */ }
     if (!files.includes('index.html') || !files.includes('app.js')) throw new Error('bản mới thiếu file');
     const got = [];
@@ -1589,6 +1589,12 @@ function renderKitDetail() {
   $('#kitPrev').onclick = () => { const x = list[pos - 1]; if (x) openKit(x.s.id, x.k.id); };
   $('#kitNext').onclick = () => { const x = list[pos + 1]; if (x) openKit(x.s.id, x.k.id); };
 }
+/** Các mã được giữ khi chọn 1 phiên bản. Nhóm "Đĩa nan" vẫn hợp với nhóm "Đĩa nan, cơ nan" (chung 1 vế) → không gạt */
+function verKeepIds(vers, keep) {
+  const segs = g => new Set(strip(g.label).replace(NOTE_RARE, '').split(/[,+/;]|\bva\b/).map(x => x.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean));
+  const ks = segs(keep);
+  return new Set(vers.filter(g => g.fam === keep.fam && (g === keep || [...segs(g)].some(x => ks.has(x)))).flatMap(g => g.ids));
+}
 /** Khung cảnh báo ghi chú của bộ: mã ít dùng, mã theo phiên bản (tính 2 lần), mã trùng tên, mã đã gạt bỏ */
 function renderKitNotes(s, k, c) {
   const box = $('#kdNotes'); if (!box) return;
@@ -1613,11 +1619,7 @@ function renderKitNotes(s, k, c) {
   const b2 = $('[data-nkeep]', box); if (b2) b2.onclick = () => { off.forEach(r => delete r.p.off); save('Đã tính lại tất cả mã vào bộ'); };
   $$('[data-nver]', box).forEach(b => b.onclick = () => {
     const keep = vers[+b.dataset.nver];
-    // nhóm "Đĩa nan" vẫn hợp với nhóm "Đĩa nan, cơ nan" (chung 1 vế) → không gạt
-    const segs = g => new Set(strip(g.label).replace(NOTE_RARE, '').split(/[,+/;]|\bva\b/).map(x => x.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean));
-    const ks = segs(keep), fits = g => g === keep || [...segs(g)].some(x => ks.has(x));
-    const fam = vers.filter(g => g.fam === keep.fam);
-    const keepIds = new Set(fam.filter(fits).flatMap(g => g.ids));
+    const fam = vers.filter(g => g.fam === keep.fam), keepIds = verKeepIds(vers, keep);
     fam.forEach(g => g.rows.forEach(r => { if (keepIds.has(r.p.id)) delete r.p.off; else r.p.off = true; }));
     save(`Chỉ giữ phiên bản “${keep.label}”`);
   });
@@ -1754,6 +1756,9 @@ async function openSettings() {
     <hr style="border:0;border-top:1px solid #e2e8f0;margin:16px 0 12px">
     <div style="font-weight:700;margin-bottom:8px">👥 Máy nhân viên</div>
     <div data-staffbox></div>
+    <hr style="border:0;border-top:1px solid #e2e8f0;margin:16px 0 12px">
+    <div style="font-weight:700;margin-bottom:8px">🌐 Trang khách (chỉ máy chủ)</div>
+    <div data-webbox></div>
     <hr style="border:0;border-top:1px solid #e2e8f0;margin:16px 0 10px">
     <div class="row" style="justify-content:space-between"><div><div style="font-weight:700">🔄 Cập nhật app</div><div class="small muted">Đang dùng v${APP_VERSION}</div></div><button class="btn" data-upd>Kiểm tra bản mới</button></div>`}`;
   await modal({
@@ -1775,6 +1780,7 @@ async function openSettings() {
         $('[data-soff]', sb).onclick = async () => { if (!await confirmBox('Tắt chế độ máy nhân viên? Máy này sẽ dùng đủ chức năng như máy quản lý, không cần mật khẩu.', 'Tắt', false)) return; LS.set('staff', { ...staffCfg(), on: false }); setStaffUntil(0); applyCust(); drawStaff(); toast('Đã tắt chế độ máy nhân viên', 'ok'); };
       };
       drawStaff();
+      if (window.webSettings) window.webSettings($('[data-webbox]', mb));
       }
       const box = $('[data-pwbox]', mb);
       const drawPw = () => {
@@ -2079,6 +2085,7 @@ function applyCust() {
   document.body.classList.toggle('staff', lk);
   $('#lockBtn').classList.toggle('hide', !(staffCfg().on && !lk));
   if (lk) showTab('kits');
+  if (window.webRenderBtn) window.webRenderBtn();
   $$('[data-cust]').forEach(b => {
     b.classList.toggle('on', on);
     b.textContent = lk ? '🔓 Quản lý' : on ? '👁 Hiện giá vốn' : '🙈 Ẩn giá vốn';
