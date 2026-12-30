@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '4.2';
+const APP_VERSION = '4.3';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -1096,7 +1096,7 @@ async function importKits2(file, wb, r) {
   good.forEach(ensureKit);
   $('#kitSessSel').value = sess.id;
   toast(`Đã lưu ${good.length} bộ nhựa${nImg ? `, ${nImg} ảnh` : ''} vào phiên “${sess.name}”${nAlt ? `, tự thay ${nAlt} mã theo mã thay thế đã chọn trước` : ''}`, 'ok', 5000);
-  renderKits();
+  renderKits(); if (window.webAuto) window.webAuto();
 }
 
 function ensureKit(k) {
@@ -2228,6 +2228,7 @@ function renderPriceSelects() {
 function refreshAll() {
   renderPriceSelects(); renderPrices(); renderInvoice();
   if (S.kitView) { renderKitSelects(); renderKitDetail(); } else renderKits();
+  if (window.webAuto) window.webAuto(); // bảng giá bộ nhựa đổi thì tự đưa lên trang khách
 }
 async function loadAll() {
   S.prices = (await DB.all('prices')).sort((a, b) => a.createdAt - b.createdAt);

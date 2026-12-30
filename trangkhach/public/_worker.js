@@ -24,10 +24,15 @@ const SCHEMA = [
   // giới hạn số xe được xem giá của từng mã (0 = không giới hạn) và các xe mã đó đã xem
   'CREATE TABLE IF NOT EXISTS lim (code TEXT PRIMARY KEY, max INTEGER)',
   'CREATE TABLE IF NOT EXISTS seen (code TEXT, kit TEXT, PRIMARY KEY (code, kit)) WITHOUT ROWID',
+  // mỗi ngày mỗi xe có bao nhiêu mã xem giá, để cửa hàng biết xe nào được hỏi nhiều
+  'CREATE TABLE IF NOT EXISTS pop (kit TEXT, day TEXT, name TEXT, n INTEGER, PRIMARY KEY (kit, day)) WITHOUT ROWID',
 ];
+const vnDay = t => new Date(t + 7 * 3600 * 1000).toISOString().slice(0, 10); // ngày theo giờ Việt Nam
 /** Trang đang chạy từ bản cũ thì tự thêm bảng còn thiếu, 1 lần cho mỗi lần máy chủ khởi động */
 let ready;
-const ensure = db => ready ||= db.batch(SCHEMA.map(q => db.prepare(q))).catch(e => { ready = null; throw e; });
+const ensure = db => ready ||= db.batch(SCHEMA.map(q => db.prepare(q)))
+  .then(() => db.prepare('ALTER TABLE seen ADD COLUMN at INTEGER').run().catch(e => { if (!/duplicate column/i.test(e.message)) throw e; })) // từ 4.3: giờ xem
+  .catch(e => { ready = null; throw e; });
 
 class Err extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const SEC = { 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
@@ -74,8 +79,9 @@ async function login(rq, db) {
   return json({ ok: true, expires: c.expires }, 200, { 'Set-Cookie': `${COOKIE}=${t}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.floor((c.expires - now) / 1000)}` });
 }
 /** Đếm theo số XE khác nhau: mở lại xe đã xem hoặc gạt món trong xe đó không mất thêm lượt. Trả về số xe đã xem. */
-const countView = async (db, s, id) => {
-  const add = await db.prepare('INSERT OR IGNORE INTO seen (code, kit) SELECT ?1, ?2 WHERE ?3 = 0 OR (SELECT COUNT(*) FROM seen WHERE code = ?1) < ?3').bind(s.code, id, s.max || 0).run();
+const countView = async (db, s, { id, name }) => {
+  const now = Date.now(), add = await db.prepare('INSERT OR IGNORE INTO seen (code, kit, at) SELECT ?1, ?2, ?4 WHERE ?3 = 0 OR (SELECT COUNT(*) FROM seen WHERE code = ?1) < ?3').bind(s.code, id, s.max || 0, now).run();
+  if (add.meta.changes) await db.prepare('INSERT INTO pop (kit, day, name, n) VALUES (?, ?, ?, 1) ON CONFLICT (kit, day) DO UPDATE SET n = n + 1, name = excluded.name').bind(id, vnDay(now), name).run();
   if (!add.meta.changes && !await db.prepare('SELECT 1 x FROM seen WHERE code = ? AND kit = ?').bind(s.code, id).first())
     throw new Err(429, `Mã này đã xem đủ ${s.max} xe. Bạn vẫn mở lại được các xe đã xem. Muốn xem thêm, vui lòng nhắn Gia Khánh Motor để lấy mã mới.`);
   const r = await db.prepare('UPDATE sess SET views = views + 1 WHERE t = ? AND views < ?').bind(s.t, s.max === 0 ? 1e9 : VIEW_MAX).run();
@@ -94,7 +100,7 @@ function total(k, on) {
   return { total: Math.round(sum), miss, n };
 }
 async function kitView(db, s, id) {
-  const k = await loadKit(db, id), seen = await countView(db, s, k.id);
+  const k = await loadKit(db, id), seen = await countView(db, s, k);
   return json({
     seen, v: k.v, id: k.id, name: k.name, groups: k.groups, doi: k.doi, imgs: k.imgs,
     opts: k.opts.map(({ id, name, note, kind, on, qty }) => ({ id, name, note, kind, on, qty })), fams: k.fams,
@@ -106,11 +112,11 @@ const h = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&l
 async function sharePage(db, u, p) {
   const m = p.match(/^\/xe\/([\w-]{4,40})(\.jpg)?$/); let k = null;
   if (m) try { k = await loadKit(db, m[1]); } catch (e) { if (!(e instanceof Err)) throw e; }
-  if (m && m[2]) { if (!k || !k.imgs[0]) throw new Err(404, 'Không có ảnh'); return image(db, k.imgs[0] + 'f', 'public, max-age=86400'); }
+  if (m && m[2]) { if (!k || !k.imgs[0]) throw new Err(404, 'Không có ảnh'); return image(db, k.imgs[0] + 's', 'public, max-age=86400').catch(() => image(db, k.imgs[0] + 'f', 'public, max-age=86400')); }
   const url = u.origin + '/xe/' + (m ? m[1] : ''), pic = k && k.imgs[0] ? url + '.jpg' : u.origin + '/icon-192.png', name = k ? k.name : 'Không tìm thấy xe này';
   return new Response(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${h(name)}</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Gia Khánh Motor"><meta property="og:title" content="${h(name)}"><meta property="og:description" content="Bộ nhựa Honda chính hãng | Gia Khánh Motor"><meta property="og:url" content="${h(url)}"><meta property="og:image" content="${h(pic)}"><meta property="og:image:type" content="image/${pic.endsWith('.jpg') ? 'jpeg' : 'png'}">
-<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head><body><header class="shop"><img class="logo" src="/logo-trang.webp" alt="Gia Khánh Motor" width="664" height="124"><a class="tel" href="tel:0398478910"><b>0398 478 910</b></a></header><main class="share">${k && k.imgs[0] ? `<img src="${h(pic)}" alt="">` : ''}<h1>${h(name)}</h1><a class="btn pri" href="/${k ? '#xe=' + k.id : ''}">${k ? 'Tra giá xe này' : 'Về trang tra giá'}</a></main></body></html>`,
+<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head><body class="share"><header class="shop"><div class="top"><a class="logo" href="/" aria-label="Gia Khánh Motor, về trang chủ"><img src="/logo-trang.webp" alt="" width="664" height="124"></a><span class="tel"><b>0398 478 910</b></span></div></header><main>${k && k.imgs[0] ? `<img src="${h(pic)}" alt="">` : ''}<div><h1>${h(name)}</h1><a class="btn pri" href="/${k ? '#xe=' + k.id : ''}">${k ? 'Xem giá xe này' : 'Về trang tra giá'}</a></div></main></body></html>`,
     { status: k ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Content-Security-Policy': CSP, ...SEC } });
 }
 async function image(db, h, cache = 'private, max-age=86400, immutable') {
@@ -142,7 +148,10 @@ async function admin(rq, env, path) {
   if (m.machine !== mid) throw new Err(409, 'Máy này không phải máy chủ của trang khách', { machineName: m.machineName || '' });
   const now = Date.now();
   switch (path) {
-    case 'status': return { ok: true, at: +m.at || 0, count: +m.count || 0, zalo: m.zalo || '', codes: await listCodes(db, now) };
+    case 'status': return { ok: true, at: +m.at || 0, count: +m.count || 0, zalo: m.zalo || '', codes: await listCodes(db, now), old: await oldCodes(db, now) };
+    /* xe đã được xem: theo từng mã, hoặc các xe được xem nhiều nhất trong mấy ngày qua */
+    case 'views': return { ok: true, list: (await db.prepare('SELECT kit id, at, (SELECT name FROM pop WHERE kit = seen.kit ORDER BY day DESC LIMIT 1) name FROM seen WHERE code = ? ORDER BY at DESC').bind(cleanCode((await body(rq)).code)).all()).results };
+    case 'top': { const d = Math.max(1, Math.min(365, Math.floor(+(await body(rq)).days) || 30)); return { ok: true, list: (await db.prepare('SELECT kit id, MAX(name) name, SUM(n) n, MAX(day) last FROM pop WHERE day > ? GROUP BY kit ORDER BY n DESC, last DESC LIMIT 50').bind(vnDay(now - d * DAY)).all()).results }; }
     case 'settings': { const b = await body(rq); await setMeta(db, 'zalo', String(b.zalo || '').replace(/[^0-9]/g, '').slice(0, 15)).run(); return { ok: true }; }
     case 'codes': {
       const b = await body(rq), dev = Math.max(1, Math.min(20, Math.floor(+b.maxDev) || 1));
@@ -151,6 +160,7 @@ async function admin(rq, env, path) {
         db.prepare('DELETE FROM sess WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
         db.prepare('DELETE FROM lim WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
         db.prepare('DELETE FROM seen WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
+        db.prepare('DELETE FROM pop WHERE day < ?').bind(vnDay(now - 365 * DAY)),
         db.prepare('DELETE FROM codes WHERE expires < ?').bind(now - 7 * DAY)]);
       for (let i = 0; i < 5; i++) {
         const code = newCode();
@@ -186,13 +196,15 @@ async function admin(rq, env, path) {
         db.prepare('INSERT OR REPLACE INTO lists (ver, json) VALUES (?, ?)').bind(b.ver, list),
         setMeta(db, 'ver', b.ver), setMeta(db, 'at', now), setMeta(db, 'count', b.list.length),
         db.prepare('DELETE FROM kits WHERE ver <> ?').bind(b.ver), db.prepare('DELETE FROM lists WHERE ver <> ?').bind(b.ver),
-        db.prepare('DELETE FROM img WHERE h NOT IN (SELECT value FROM json_each(?))').bind(hs)]);
+        db.prepare('DELETE FROM img WHERE h NOT IN (SELECT value FROM json_each(?))').bind(JSON.stringify(b.list.flatMap(k => k.imgs.flatMap(h => [h + 'f', h + 't', h + 's']))))]);
       return { ok: true, at: now, count: b.list.length };
     }
   }
   throw new Err(404, 'Không có chức năng này');
 }
 const listCodes = async (db, now) => (await db.prepare('SELECT c.code, c.note, c.created, c.expires, c.max_dev maxDev, COUNT(s.t) dev, COALESCE(SUM(s.views), 0) views, (SELECT max FROM lim WHERE code = c.code) max, (SELECT COUNT(*) FROM seen WHERE code = c.code) seen FROM codes c LEFT JOIN sess s ON s.code = c.code WHERE c.revoked = 0 AND c.expires > ? GROUP BY c.code ORDER BY c.created DESC').bind(now).all()).results;
+
+const oldCodes = async (db, now) => (await db.prepare('SELECT c.code, c.created, c.expires, c.revoked, (SELECT COUNT(*) FROM seen WHERE code = c.code) seen FROM codes c WHERE (c.revoked = 1 OR c.expires <= ?1) AND c.expires > ?2 ORDER BY c.created DESC LIMIT 200').bind(now, now - 7 * DAY).all()).results;
 
 export default {
   async fetch(rq, env) {
@@ -210,7 +222,7 @@ export default {
         if (p === '/api/me') { const m = await metaAll(db); return json({ ok: true, now: Date.now(), expires: s.expires, code: s.code, max: s.max || 0, seen: s.seen, zalo: m.zalo || ZALO, at: +m.at || 0 }); }
         if (p === '/api/list') { const r = await db.prepare("SELECT json FROM lists WHERE ver = (SELECT v FROM meta WHERE k = 'ver')").first(); return json(r ? r.json : '[]'); }
         if (p === '/api/kit') return await kitView(db, s, u.searchParams.get('id'));
-        if (p === '/api/total' && rq.method === 'POST') { const b = await body(rq), k = await loadKit(db, b.id); if (b.v && b.v !== k.v) throw new Err(409, 'Bảng giá vừa được cập nhật, trang đã tải lại xe này. Vui lòng chọn lại.'); await countView(db, s, k.id); return json(total(k, new Set(Array.isArray(b.on) ? b.on : []))); }
+        if (p === '/api/total' && rq.method === 'POST') { const b = await body(rq), k = await loadKit(db, b.id); if (b.v && b.v !== k.v) throw new Err(409, 'Bảng giá vừa được cập nhật, trang đã tải lại xe này. Vui lòng chọn lại.'); await countView(db, s, k); return json(total(k, new Set(Array.isArray(b.on) ? b.on : []))); }
         throw new Err(404, 'Không có trang này');
       }
       if (p.startsWith('/xe/')) return await sharePage(db, u, p);

@@ -5,6 +5,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const strip = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
 const money = n => Math.round(n).toLocaleString('vi-VN') + ' đ';
 const PAGE = 24;
+/** Tách tên bộ thành phần xe và phần màu cho dễ đọc: "Vision 2021 màu Đỏ R340" */
+const cut = n => { const m = n.match(/^(.{4,}?)[\s,;:(–-]*((?:phối )?màu\s.+)$/i); return m ? [m[1], m[2][0].toUpperCase() + m[2].slice(1)] : [n, '']; };
+/** Ảnh nền trắng (mã ảnh có đuôi w) thì hòa vào nền ô, ảnh chụp ngoài trời thì phủ kín ô */
+const thumb = (h, lazy) => `<img class="${h.endsWith('w') ? 'cut' : ''}" ${lazy ? 'loading="lazy" ' : ''}decoding="async" src="/img/${h}t" alt="">`;
 const st = { me: null, kits: [], group: '', shown: PAGE, scroll: 0, skew: 0, kit: null };
 
 let tt; function toast(m, ms = 3500) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms); }
@@ -19,25 +23,36 @@ const view = id => { for (const v of ['login', 'list', 'kit']) $('#' + v).hidden
 
 /* ---------- đăng nhập ---------- */
 function showLogin(msg) { st.me = null; $('#left').textContent = ''; view('login'); $('#loginErr').textContent = msg || ''; }
-$('#loginForm').onsubmit = async e => {
-  e.preventDefault(); const b = $('#loginForm button'); b.disabled = true; $('#loginErr').textContent = '';
-  try { await api('login', { code: $('#code').value }); $('#code').value = ''; $('#code').blur(); await start(); }
-  catch (x) { $('#loginErr').textContent = x.message; }
-  b.disabled = false;
+const boxes = () => { const v = $('#code').value, on = document.activeElement === $('#code'); $$('.otp i').forEach((b, i) => { b.textContent = v[i] || ''; b.className = on && i === Math.min(v.length, 5) ? 'on' : ''; }); };
+$('#code').oninput = e => {
+  // khách dán cả tin nhắn thì tự lấy đúng mã trong đó
+  const v = e.target.value.toUpperCase(), m = v.match(/MẬT\s*:?\s*([A-Z0-9]{3})-?([A-Z0-9]{3})(?![A-Z0-9])/);
+  e.target.value = m ? m[1] + m[2] : v.replace(/[^A-Z0-9]/g, '').slice(0, 6); $('#loginErr').textContent = ''; boxes();
+  if (e.target.value.length === 6) login();
 };
+$('#code').onfocus = $('#code').onblur = boxes;
+let logging = false;
+async function login() {
+  if (logging) return; logging = true; const b = $('#loginForm .btn'); b.disabled = true; b.textContent = 'Đang mở…'; $('#loginErr').textContent = '';
+  try { await api('login', { code: $('#code').value }); $('#code').value = ''; $('#code').blur(); boxes(); await start(); }
+  catch (x) { $('#loginErr').textContent = x.message; }
+  logging = b.disabled = false; b.textContent = 'Vào xem giá';
+}
+$('#loginForm').onsubmit = e => { e.preventDefault(); login(); };
 function tick() {
   if (!st.me) return;
   const m = Math.ceil((st.me.expires - st.skew - Date.now()) / 60000);
   if (m <= 0) return showLogin('Mã đã hết hạn. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
-  $('#left').textContent = `Đã xem ${st.me.seen}${st.me.max ? '/' + st.me.max : ''} xe · còn ` + (m > 90 ? Math.round(m / 60) + ' giờ' : m + ' phút');
-  $('#meter').hidden = !st.me.max; if (st.me.max) $('#meter i').style.width = Math.min(100, st.me.seen / st.me.max * 100) + '%';
+  const { seen, max } = st.me, n = seen + (max ? '/' + max : '');
+  $('#left').innerHTML = `<span><small>Đã xem </small><b>${n} xe</b></span><span><small>Còn </small><b>${m > 90 ? Math.round(m / 60) + ' giờ' : m + ' phút'}</b></span>`;
+  $('#ring').hidden = !max; $('#ring').innerHTML = `<b>${n}</b>`; $('#ring').title = `Đã xem ${n} xe`; $('#ring').style.setProperty('--p', max ? Math.min(100, seen / max * 100) + '%' : '0%');
 }
 setInterval(tick, 30000);
 async function start() {
   st.me = await api('me'); st.skew = st.me.now - Date.now(); // đồng hồ điện thoại sai giờ vẫn tính đúng hạn mã
   st.kits = (await api('list')).map(k => ({ ...k, s: strip(k.name + ' ' + k.groups.join(' ')) }));
   $('#upd').textContent = st.me.at ? 'Giá tham khảo cập nhật ' + new Date(st.me.at).toLocaleDateString('vi-VN') : '';
-  const c = st.me.code; $('#who').innerHTML = `Mã <b>${esc(c.slice(0, 3) + '-' + c.slice(3))}</b>`;
+  const c = st.me.code; $('#who').innerHTML = `<small>Mã của bạn </small><b>${esc(c.slice(0, 3) + '-' + c.slice(3))}</b>`;
   tick(); chips(); route();
 }
 
@@ -46,14 +61,14 @@ const natCmp = (a, b) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 
 function chips() {
   const gs = [...new Set(st.kits.flatMap(k => k.groups))].sort(natCmp);
   if (!gs.includes(st.group)) st.group = '';
-  // ảnh đại diện mỗi nhóm: xe đời mới nhất có ảnh
-  const pic = g => { const l = st.kits.filter(k => k.img && k.groups.includes(g)).sort((a, b) => (parseInt(b.doi) || 0) - (parseInt(a.doi) || 0)); return l[0] && l[0].img; };
-  $('#chips').innerHTML = ['', ...gs].map(g => { const p = g && pic(g), n = g ? st.kits.filter(k => k.groups.includes(g)).length : st.kits.length; return `<button data-g="${esc(g)}" aria-pressed="${g === st.group}">${g ? `<span class="gp">${p ? `<img src="/img/${p}t" alt="">` : ''}</span>` : ''}<b>${esc(g || 'Tất cả các xe')}</b><small>${n} bộ</small></button>`; }).join('');
+  $('#chips').innerHTML = gs.map(g => { return `<button data-g="${esc(g)}" aria-pressed="${g === st.group}"><b>${esc(g)}</b><small>${st.kits.filter(k => k.groups.includes(g)).length} bộ</small></button>`; }).join('');
+  $('#all').textContent = `Tất cả ${st.kits.length} bộ`; $('.head').hidden = !gs.length;
 }
-const toResults = () => { const y = $('#count').getBoundingClientRect().top + scrollY - $('.find').offsetHeight - $('#bar').offsetHeight - 8; scrollTo(0, Math.max(0, y)); };
+const toResults = () => { const y = $('#count').getBoundingClientRect().top + scrollY - $('.find').offsetHeight - 12; scrollTo(0, Math.max(0, y)); };
 function pick(g) { st.group = g; st.shown = PAGE; $$('#chips button').forEach(x => x.setAttribute('aria-pressed', x.dataset.g === g)); draw(); }
 $('#chips').onclick = e => { const b = e.target.closest('button'); if (b) { pick(b.dataset.g); toResults(); } };
 $('#picked').onclick = () => { pick(''); scrollTo(0, 0); };
+$('#all').onclick = () => { pick(''); toResults(); };
 let qt; $('#q').oninput = () => { clearTimeout(qt); qt = setTimeout(() => { st.shown = PAGE; draw(); if ($('#q').value.trim()) toResults(); }, 150); };
 $('#q').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('#more').onclick = () => { st.shown += PAGE; draw(); };
@@ -61,13 +76,21 @@ function draw() {
   const toks = strip($('#q').value).split(' ').filter(Boolean);
   const hit = st.kits.filter(k => (!st.group || k.groups.includes(st.group)) && toks.every(t => k.s.includes(t)));
   $('#picked').hidden = !st.group; $('#picked').innerHTML = `${esc(st.group)} <span aria-label="Bỏ chọn nhóm">✕</span>`;
-  $('#count').textContent = hit.length ? `${hit.length} bộ nhựa${st.group ? ' ' + st.group : ''}` : st.kits.length ? 'Không thấy xe này. Thử gõ ngắn hơn, ví dụ “vision” hoặc “2021”, hoặc chọn “Tất cả”.' : 'Trang đang được cập nhật dữ liệu, vui lòng quay lại sau.';
-  $('#grid').innerHTML = hit.slice(0, st.shown).map(k => `<button class="card" data-id="${esc(k.id)}"><div class="pic">${k.img ? `<img loading="lazy" decoding="async" src="/img/${k.img}t" alt="">` : 'Chưa có ảnh'}</div><span>${esc(k.name)}</span><em>Xem giá</em></button>`).join('');
+  $('#count').textContent = hit.length ? `${hit.length} bộ nhựa${st.group ? ' ' + st.group : ''}` : st.kits.length ? 'Không thấy xe này. Thử gõ ngắn hơn, ví dụ “vision” hoặc “2021”, hoặc bấm “Tất cả”.' : 'Trang đang được cập nhật dữ liệu, vui lòng quay lại sau.';
+  $('#grid').innerHTML = hit.slice(0, st.shown).map(k => { const [n, c] = cut(k.name); return `<button class="card" data-id="${esc(k.id)}"><span class="pic">${k.img ? thumb(k.img, 1) : 'Chưa có ảnh'}</span><b>${esc(n)}</b>${c ? `<small>${esc(c)}</small>` : ''}<em>Xem giá</em></button>`; }).join('');
   $('#more').hidden = hit.length <= st.shown;
 }
 $('#grid').onclick = e => { const b = e.target.closest('.card'); if (b) { st.scroll = scrollY; location.hash = 'xe=' + encodeURIComponent(b.dataset.id); } };
 $('#back').onclick = () => { location.hash = ''; };
 addEventListener('hashchange', route);
+// thanh đầu trang trôi khuất thì mới hiện vòng tròn số xe đã xem cạnh ô tìm
+new IntersectionObserver(([e]) => $('#ring').classList.toggle('on', !e.isIntersecting)).observe($('#bar'));
+/** Bấm logo: về đầu trang chủ, bỏ hết lọc và từ khóa đang tìm */
+$$('a[href="#"]').forEach(a => a.onclick = e => {
+  e.preventDefault(); if (!st.me) return scrollTo(0, 0);
+  $('#q').value = ''; st.group = ''; st.shown = PAGE; st.scroll = 0; $$('#chips button').forEach(x => x.setAttribute('aria-pressed', false));
+  if (location.hash.startsWith('#xe=')) location.hash = ''; else { draw(); scrollTo({ top: 0, behavior: 'smooth' }); }
+});
 function route() {
   if (!st.me) return;
   const m = location.hash.match(/^#xe=(.+)$/);
@@ -78,7 +101,7 @@ function route() {
 /* ---------- chi tiết ---------- */
 async function openKit(id) {
   const base = st.kits.find(k => k.id === id);
-  view('kit'); scrollTo(0, 0); $('#kit').innerHTML = `<p>Đang mở ${esc(base ? base.name : 'bộ nhựa')}…</p>`;
+  view('kit'); scrollTo(0, 0); $('#kit').innerHTML = `<div><div class="big">${base && base.img ? `<img src="/img/${esc(base.img)}t" alt=""><i class="strip"></i>` : ''}</div></div><div class="info"><h1>${esc(base ? cut(base.name)[0] : 'Đang mở bộ nhựa…')}</h1><p class="sub">Đang tính giá…</p></div>`;
   let k;
   try { k = await api('kit?id=' + encodeURIComponent(id)); }
   catch (e) { if (st.me) $('#kit').innerHTML = `<div class="stop"><p>${esc(e.message)}</p>${e.status === 429 ? `<a class="btn pri" href="https://zalo.me/${esc(st.me.zalo)}" target="_blank" rel="noopener">Nhắn Zalo Gia Khánh Motor</a>` : ''}</div>`; return; }
@@ -87,13 +110,13 @@ async function openKit(id) {
   k.on = new Set(k.opts.filter(o => o.on).map(o => o.id)); k.pic = 0; k.seq = 0; st.kit = k;
   const I = { copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>', ok: '<path d="M5 12.5l4.500 4.500L19 7.500"/>', go: '<path d="M4 12h15M13 6l6 6-6 6"/>', chat: '<path d="M21 11.500a8.500 8 0 0 1-12.400 7.100L3.500 20l1.500-4.200A8 8 0 1 1 21 11.500z"/>' };
   const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
-  $('#kit').innerHTML = `<div><div class="pic big" id="bigPic"></div>${k.imgs.length > 1 ? `<div class="thumbs">${k.imgs.map((h, i) => `<button data-pic="${i}" aria-label="Ảnh ${i + 1}"><img src="/img/${h}t" alt=""></button>`).join('')}</div>` : ''}</div>
-  <div><h1>${esc(k.name)}</h1><p class="sub">${esc([k.groups.join(', '), k.doi && 'Đời ' + k.doi].filter(Boolean).join(' · '))}</p>
-    ${k.opts.length ? `<section class="opts"><h2>Chọn đúng xe của bạn</h2><p>Bỏ tích món không cần hoặc không đúng phiên bản để giá chuẩn hơn.</p>
+  $('#kit').innerHTML = `<div><div class="big" id="bigPic"></div>${k.imgs.length > 1 ? `<div class="thumbs">${k.imgs.map((h, i) => `<button data-pic="${i}" aria-label="Ảnh ${i + 1}"><img src="/img/${h}t" alt=""></button>`).join('')}</div>` : ''}</div>
+  <div class="info"><h1>${esc(cut(k.name)[0])}</h1>${cut(k.name)[1] ? `<p class="col">${esc(cut(k.name)[1])}</p>` : ''}<p class="sub">${[k.groups.join(', '), k.doi && 'Đời ' + k.doi].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</p>
+    ${k.opts.length ? `<section class="opts"><h2>Chọn đúng xe của bạn</h2><p>Tắt món không cần hoặc không đúng phiên bản để giá chuẩn hơn.</p>
       ${k.fams.map((f, i) => `<div class="fam"><b>${esc(f.label)}</b><div>${f.choices.map((c, j) => `<button data-f="${i}" data-c="${j}">${esc(c.label)}</button>`).join('')}</div></div>`).join('')}
-      <div>${k.opts.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.id)}"><span>${esc(o.name)}${o.qty > 1 ? ' × ' + o.qty : ''}<small>${esc([o.kind === 'rare' ? 'Ít dùng' : o.kind === 'trunk' ? 'Thùng đồ, ít khi thay' : 'Theo đời / phiên bản xe', o.note].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div></section>` : ''}
+      <div>${k.opts.map(o => `<label class="opt"><input type="checkbox" role="switch" value="${esc(o.id)}"><span>${esc(o.name)}${o.qty > 1 ? ' × ' + o.qty : ''}<small>${esc([o.kind === 'rare' ? 'Ít dùng' : o.kind === 'trunk' ? 'Thùng đồ, ít khi thay' : 'Theo đời / phiên bản xe', o.note].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div></section>` : ''}
 </div>`;
-  $('#buy').innerHTML = `<div class="price" aria-live="polite"><p></p><small>Giá tham khảo</small><b></b><span></span></div>
+  $('#buy').innerHTML = `<p id="tip"></p><div class="price" aria-live="polite"><small>Giá tham khảo</small><b></b><span></span></div>
     <div id="steps"><button id="copy" aria-label="Bước 1: copy tên xe"><i>1</i>${ic('copy')}${ic('ok')}<span>Copy</span></button><div class="arrow">${ic('go')}</div><a id="zalo" href="https://zalo.me/${esc(st.me.zalo)}" target="_blank" rel="noopener" aria-label="Bước 2: mở Zalo Gia Khánh Motor và dán"><i>2</i>${ic('chat')}<span>Zalo</span></a></div>`;
   $('#buy').hidden = false;
   showPic(); paint(k.total, k.miss, k.n);
@@ -109,7 +132,7 @@ async function openKit(id) {
 }
 function showPic() {
   const k = st.kit, h = k.imgs[k.pic];
-  $('#bigPic').innerHTML = h ? `<img src="/img/${h}f" alt="${esc(k.name)}"><span class="wm" aria-hidden="true">GIA KHÁNH MOTOR<br>0398 478 910</span>` : 'Chưa có ảnh';
+  $('#bigPic').innerHTML = h ? `<img src="/img/${h}f" alt="${esc(k.name)}">` : 'Chưa có ảnh';
   $$('[data-pic]').forEach((b, i) => b.setAttribute('aria-pressed', i === k.pic));
 }
 const chosen = c => c.on.length > 0 && c.on.every(x => st.kit.on.has(x)) && !c.off.some(x => st.kit.on.has(x));
@@ -126,7 +149,8 @@ function paint(total, miss, n) {
   $('b', b).textContent = total > 0 ? money(total) : 'Nhắn Zalo để có giá';
   $('span', b).textContent = `khoảng ${n} chi tiết`;
   const up = total > 0 ? unpicked() : [];
-  $('p', b).textContent = [up.length && `Giá đang cộng nhiều loại (${up.map(f => f.choices.map(c => c.label).join(', ')).join('; ')}). Chọn đúng loại xe của bạn ở trên.`, miss && total > 0 && `Chưa gồm ${miss} món đang cập nhật giá. Nhắn Zalo để có giá đủ bộ.`].filter(Boolean).join(' ');
+  $('#tip').innerHTML = [up.length && `<button>Giá đang cộng cả ${esc(up[0].choices.map(c => c.label).join(' và '))}. Bấm để chọn 1 loại.</button>`, miss && total > 0 && `Chưa gồm ${miss} món đang cập nhật giá.`].filter(Boolean).join(' ');
+  const go = $('#tip button'); if (go) go.onclick = () => { const f = $(`[data-f="${st.kit.fams.indexOf(up[0])}"]`); scrollTo({ top: f.getBoundingClientRect().top + scrollY - 170, behavior: 'smooth' }); };
   marks();
 }
 let rt;
