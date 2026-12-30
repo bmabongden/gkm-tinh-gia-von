@@ -116,7 +116,7 @@ async function openKit(id) {
       ${k.fams.map((f, i) => `<div class="fam"><b>${esc(f.label)}</b><div>${f.choices.map((c, j) => `<button data-f="${i}" data-c="${j}">${esc(c.label)}</button>`).join('')}</div></div>`).join('')}
       <div>${k.opts.map(o => `<label class="opt"><input type="checkbox" role="switch" value="${esc(o.id)}"><span>${esc(o.name)}${o.qty > 1 ? ' × ' + o.qty : ''}<small>${esc([o.kind === 'rare' ? 'Ít dùng' : o.kind === 'trunk' ? 'Thùng đồ, ít khi thay' : 'Theo đời / phiên bản xe', o.note].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div></section>` : ''}
 </div>`;
-  $('#buy').innerHTML = `<p id="tip"></p><div class="price" aria-live="polite"><small>Giá tham khảo</small><b></b><span></span></div>
+  $('#buy').innerHTML = `<p id="tip"></p><div class="price" aria-live="polite"><div><small>Giá tham khảo</small><b></b></div><span></span></div>
     <div id="steps"><button id="copy" aria-label="Bước 1: copy tên xe"><i>1</i>${ic('copy')}${ic('ok')}<span>Copy</span></button><div class="arrow">${ic('go')}</div><a id="zalo" href="https://zalo.me/${esc(st.me.zalo)}" target="_blank" rel="noopener" aria-label="Bước 2: mở Zalo Gia Khánh Motor và dán"><i>2</i>${ic('chat')}<span>Zalo</span></a></div>`;
   $('#buy').hidden = false;
   showPic(); paint(k.total, k.miss, k.n);
@@ -147,7 +147,7 @@ const unpicked = () => st.kit.fams.filter(f => f.choices.filter(c => c.on.some(x
 function paint(total, miss, n) {
   const b = $('#buy .price'); b.classList.remove('wait');
   $('b', b).textContent = total > 0 ? money(total) : 'Nhắn Zalo để có giá';
-  $('span', b).textContent = `khoảng ${n} chi tiết`;
+  $('span', b).innerHTML = `<small>Khoảng </small><strong>${n}</strong><small> chi tiết</small>`; b.classList.toggle('none', !(total > 0));
   const up = total > 0 ? unpicked() : [];
   $('#tip').innerHTML = [up.length && `<button>Giá đang cộng cả ${esc(up[0].choices.map(c => c.label).join(' và '))}. Bấm để chọn 1 loại.</button>`, miss && total > 0 && `Chưa gồm ${miss} món đang cập nhật giá.`].filter(Boolean).join(' ');
   const go = $('#tip button'); if (go) go.onclick = () => { const f = $(`[data-f="${st.kit.fams.indexOf(up[0])}"]`); scrollTo({ top: f.getBoundingClientRect().top + scrollY - 170, behavior: 'smooth' }); };
