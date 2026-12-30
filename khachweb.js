@@ -37,6 +37,27 @@
   const cleanNote = (s, code) => cleanName(String(s || '').normalize('NFC').replace(/(ít|không|ko|0)\s*(dùng|bán)|dùng mã|(mã )?thay thế(?= )/gi, ' ').replace(/(^|[\s(,])(0|o|ko)\s+tem/gi, '$1không tem').replace(/^[\s,(]+|[\s,]+$/g, '').replace(/^([^(]*)\)$/, '$1'), code);
   const sig = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
 
+  /** Mã bộ trên trang khách, tính từ TÊN bộ: nhập lại file bộ nhựa thì link khách đã gửi vẫn đúng xe */
+  const nameKey = n => String(n || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+  function nameId(s) {
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return 'x' + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).padStart(11, '0');
+  }
+  /** Các bộ đưa lên trang khách. Nhiều phiên có cùng tên bộ thì chỉ lấy ở phiên nhập sau cùng, để khách không thấy 2 giá */
+  function pubKits() {
+    const out = [], from = new Map(), cnt = new Map(); let skip = 0;
+    for (const s of [...S.kits].reverse()) for (const k of s.kits) {
+      const key = nameKey(k.name); if (!from.has(key)) from.set(key, s); if (from.get(key) !== s) { skip++; continue; }
+      const n = (cnt.get(key) || 0) + 1; cnt.set(key, n);
+      out.push({ s, k, id: nameId(key) + (n > 1 ? '-' + n : '') });
+    }
+    return { list: out, skip };
+  }
+  /** Tìm bộ theo link khách gửi (link phát trước bản 4.2 dùng mã trong máy) */
+  window.webFindKit = id => pubKits().list.find(x => x.id === id || x.k.id === id) || null;
+
   /** Dữ liệu 1 bộ. Giá tổng ban đầu bằng đúng giá bán bộ mà máy nhân viên đang thấy (giá vốn × hệ số). */
   function kitData(k, factor) {
     const c = computeKit(k), sell = r => r.amount == null ? null : r.amount * factor;
@@ -61,19 +82,19 @@
     return { id: k.id, name: String(k.name || '').replace(/\s+/g, ' ').trim(), groups: kitGroups(k), doi: kitDoi(k.name), n, base, miss, opts, fams };
   }
   async function buildAll(progress) {
-    const factor = parseNum(cfg().k || '1,3');
+    const factor = parseFactor(cfg().k || '1,3');
     if (!(factor > 0)) throw new Error('Hệ số giá bán không hợp lệ');
     const kits = [], blobs = new Map(); let edited = 0, i = 0;
-    const all = S.kits.flatMap(s => s.kits);
-    for (const k of all) {
+    const { list: all, skip } = pubKits();
+    for (const { k, id } of all) {
       if (i++ % 40 === 0) { progress && progress(`Đang tính giá ${i}/${all.length} bộ…`); await nextFrame(); }
-      const d = kitData(k, factor); d.imgs = [];
+      const d = { ...kitData(k, factor), id }; d.imgs = [];
       for (const b of k.images.slice(0, 4)) { const h = await sig(b); if (!d.imgs.includes(h)) d.imgs.push(h); blobs.set(h, b); }
       if (diffLines(k.orig, k.parts).any) edited++;
       kits.push(d);
     }
     const tot = d => d.opts.reduce((a, o) => a + (o.on && o.amt || 0), d.base);
-    return { kits, blobs, edited, sum: kits.reduce((a, d) => a + tot(d), 0), noPrice: kits.filter(d => !(tot(d) > 0)).length, part: kits.filter(d => tot(d) > 0 && d.miss + d.opts.filter(o => o.on && o.amt == null).length).length };
+    return { kits, blobs, edited, skip, sum: kits.reduce((a, d) => a + tot(d), 0), noPrice: kits.filter(d => !(tot(d) > 0)).length, part: kits.filter(d => tot(d) > 0 && d.miss + d.opts.filter(o => o.on && o.amt == null).length).length };
   }
   const b64 = b => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(b); });
 
@@ -86,6 +107,7 @@
       const last = cfg().last, warn = [];
       if (d.noPrice) warn.push(`${d.noPrice} bộ chưa có giá, khách sẽ thấy “Nhắn Zalo để có giá”.`);
       if (d.part) warn.push(`${d.part} bộ còn món thiếu giá, khách sẽ thấy dòng nhắc giá chưa đủ bộ.`);
+      if (d.skip) warn.push(`${d.skip} bộ trùng tên ở phiên nhập cũ được bỏ qua, chỉ lấy bản ở phiên nhập sau cùng.`);
       if (d.edited) warn.push(`${d.edited} bộ đang có chỉnh sửa trên máy này (gạt bỏ, thêm, bớt, đổi số lượng); khách sẽ thấy giá theo bản đã sửa.`);
       if (last && d.kits.length < last.count * .9) warn.push(`<b style="color:var(--bad)">Số bộ giảm từ ${last.count} còn ${d.kits.length}.</b> Kiểm tra lại trước khi cập nhật.`);
       if (last && last.sum && last.count && Math.abs((d.sum / d.kits.length) / (last.sum / last.count) - 1) > .2) warn.push('<b style="color:var(--bad)">Giá trung bình lệch hơn 20% so với lần trước.</b> Kiểm tra lại bảng giá và hệ số.');
@@ -123,7 +145,7 @@
     let again = false;
     await modal({
       title: '🌐 Trang khách', wide: true, buttons: [{ text: 'Đóng', value: null }],
-      body: `<div class="row"><label class="row" style="gap:8px">Xem giá tối đa <input type="number" data-max min="1" max="9999" step="1" value="20" style="width:80px"> xe</label><label class="row" style="gap:6px;margin-left:12px"><input type="checkbox" data-unl> Không giới hạn</label><span class="grow"></span><button class="btn pri" data-new>🎫 Phát mã mới</button></div>
+      body: `<div class="row"><label class="row" style="gap:8px">Xem giá tối đa <input type="number" data-max min="1" max="9999" step="1" value="10" style="width:80px"> xe</label><label class="row" style="gap:6px;margin-left:12px"><input type="checkbox" data-unl> Không giới hạn</label><span class="grow"></span><button class="btn pri" data-new>🎫 Phát mã mới</button></div>
         <div data-out></div><div data-list style="margin-top:12px" class="small muted">Đang tải…</div>
         <hr style="border:0;border-top:1px solid #e2e8f0;margin:16px 0 12px">
         <div class="row" style="justify-content:space-between"><div><b>Dữ liệu trên trang khách</b><div class="small muted" data-info></div></div><button class="btn" data-pub>⬆️ Cập nhật trang khách</button></div>
@@ -145,13 +167,13 @@
           if (!q('[data-unl]').checked && !(maxKit >= 1 && maxKit <= 9999)) { toast('Nhập số xe được xem giá từ 1 trở lên, hoặc tích Không giới hạn', 'bad', 4500); q('[data-max]').focus(); return; }
           const b = q('[data-new]'); b.disabled = true;
           try {
-            const r = await call('codes', { maxDev: 1, maxKit }); q('[data-max]').value = 20; q('[data-max]').disabled = q('[data-unl]').checked = false;
+            const r = await call('codes', { maxDev: 1, maxKit }); q('[data-max]').value = 10; q('[data-max]').disabled = q('[data-unl]').checked = false;
             q('[data-out]').innerHTML = `<div class="row" style="margin-top:12px;padding:12px;border-radius:12px;background:var(--pri-soft)"><b style="font:700 30px Consolas,monospace;letter-spacing:.06em">${show(r.code)}</b><span class="small muted grow">Dùng đến ${fmtTime(r.expires)}, trên 1 điện thoại, xem giá ${r.max ? `tối đa ${r.max} xe` : 'không giới hạn'}</span><button class="btn pri" data-cpn>📋 Chép link và mã gửi khách</button></div>`;
             q('[data-cpn]').onclick = () => copyMsg(r.code, r.expires, r.max); await load();
           } catch (e) { fail(e); }
           b.disabled = false;
         };
-        q('[data-k]').onchange = e => { const v = e.target.value.trim(); if (!(parseNum(v) > 0)) { toast('Hệ số không hợp lệ', 'bad'); e.target.value = cfg().k || '1,3'; return; } setCfg({ k: v }); toast('Đã lưu hệ số. Bấm Cập nhật trang khách để áp dụng.', 'ok', 4000); };
+        q('[data-k]').onchange = e => { const v = e.target.value.trim(); if (!(parseFactor(v) > 0 && parseFactor(v) < 20)) { toast('Hệ số không hợp lệ (ví dụ 1,3)', 'bad'); e.target.value = cfg().k || '1,3'; return; } setCfg({ k: v }); toast('Đã lưu hệ số. Bấm Cập nhật trang khách để áp dụng.', 'ok', 4000); };
         q('[data-pub]').onclick = () => { again = true; $('[data-x]', mb.closest('.modal')).click(); };
         await load();
       }

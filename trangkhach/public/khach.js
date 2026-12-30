@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const strip = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
 const money = n => Math.round(n).toLocaleString('vi-VN') + ' đ';
 const PAGE = 24;
-const st = { me: null, kits: [], group: '', shown: PAGE, scroll: 0, kit: null };
+const st = { me: null, kits: [], group: '', shown: PAGE, scroll: 0, skew: 0, kit: null };
 
 let tt; function toast(m, ms = 3500) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms); }
 async function api(path, data) {
@@ -27,13 +27,13 @@ $('#loginForm').onsubmit = async e => {
 };
 function tick() {
   if (!st.me) return;
-  const m = Math.ceil((st.me.expires - Date.now()) / 60000);
+  const m = Math.ceil((st.me.expires - st.skew - Date.now()) / 60000);
   if (m <= 0) return showLogin('Mã đã hết hạn. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
   $('#left').textContent = `Đã xem giá ${st.me.seen}${st.me.max ? '/' + st.me.max : ''} xe · còn ` + (m > 90 ? Math.round(m / 60) + ' giờ' : m + ' phút');
 }
 setInterval(tick, 30000);
 async function start() {
-  st.me = await api('me');
+  st.me = await api('me'); st.skew = st.me.now - Date.now(); // đồng hồ điện thoại sai giờ vẫn tính đúng hạn mã
   st.kits = (await api('list')).map(k => ({ ...k, s: strip(k.name + ' ' + k.groups.join(' ')) }));
   $('#upd').textContent = st.me.at ? 'Giá tham khảo cập nhật ' + new Date(st.me.at).toLocaleDateString('vi-VN') : '';
   const c = st.me.code; $('#who').innerHTML = `Mã <b>${esc(c.slice(0, 3) + '-' + c.slice(3))}</b>`;
@@ -68,7 +68,7 @@ addEventListener('hashchange', route);
 function route() {
   if (!st.me) return;
   const m = location.hash.match(/^#xe=(.+)$/);
-  if (m) return openKit(decodeURIComponent(m[1]));
+  if (m) { let id = m[1]; try { id = decodeURIComponent(id); } catch { } return openKit(id); }
   st.kit = null; view('list'); draw(); scrollTo(0, st.scroll);
 }
 
@@ -129,8 +129,8 @@ function recalc() {
   const k = st.kit, seq = ++k.seq; marks(); $('#kit .price').classList.add('wait');
   clearTimeout(rt);
   rt = setTimeout(async () => {
-    try { const r = await api('total', { id: k.id, on: [...k.on] }); if (st.kit === k && seq === k.seq) paint(r.total, r.miss, r.n); }
-    catch (e) { if (st.kit === k && st.me) { $('#kit .price b').textContent = 'Chưa tính được giá'; toast(e.message); } }
+    try { const r = await api('total', { id: k.id, v: k.v, on: [...k.on] }); if (st.kit === k && seq === k.seq) paint(r.total, r.miss, r.n); }
+    catch (e) { if (e.status === 409 && st.kit === k) { toast(e.message, 5000); return openKit(k.id); } if (st.kit === k && st.me) { $('#kit .price b').textContent = 'Chưa tính được giá'; toast(e.message); } }
   }, 250);
 }
 
@@ -154,5 +154,5 @@ async function copyKit() {
   $('textarea', d).value = t; $('button', d).onclick = () => d.remove(); document.body.append(d); $('textarea', d).select();
 }
 /** Đã copy đúng lựa chọn hiện tại chưa: xong bước 1 thì ô 1 hiện dấu tích, ô 2 sáng lên */
-function steps() { const el = $('#steps'); if (el) el.classList.toggle('done', st.kit.copied === copyText()); }
+function steps() { const el = $('#steps'); if (el && st.kit) el.classList.toggle('done', st.kit.copied === copyText()); }
 start().catch(e => { if (e.status !== 401) showLogin(e.message); });

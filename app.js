@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '4.1';
+const APP_VERSION = '4.2';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -113,7 +113,7 @@ async function selfUpdate(tag) {
 }
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('gkm.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('gkm.' + k, JSON.stringify(v)); } catch { } }
+  set(k, v) { try { localStorage.setItem('gkm.' + k, JSON.stringify(v)); return true; } catch { return false; } }
 };
 
 /** Đọc số kiểu Việt Nam: 1.234.000 / 1,234,000 / 1234000.5 / "12.000 đ" */
@@ -132,11 +132,18 @@ function parseNum(v) {
   } else if (hasDot || hasCom) {
     const sep = hasDot ? '.' : ',';
     const parts = s.split(sep);
-    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = parts.join('');
+    if (parts.length === 2 && /^0?$/.test(parts[0])) s = parts.join('.'); // 0,125 là số lẻ, không phải 125
+    else if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = parts.join('');
     else s = parts.join('.');
   }
   const n = parseFloat(s);
   return isNaN(n) ? null : (neg ? -n : n);
+}
+
+/** Hệ số nhân / chia / phần trăm: 1 dấu chấm hoặc phẩy luôn là số lẻ (1,125 là 1.125, không phải 1125) */
+function parseFactor(v) {
+  const s = String(v ?? '').trim();
+  return /^-?\d+[.,]\d+\s*%?$/.test(s) ? parseFloat(s.replace(',', '.')) : parseNum(s);
 }
 
 function toast(msg, type = '', ms = 2800) {
@@ -177,6 +184,7 @@ function modal({ title, body, buttons = [], wide = false, onOpen }) {
     });
     $('[data-x]', bg).onclick = () => close(null);
     const onKey = e => {
+      if ($$('.modal-bg').filter(x => x.id !== 'busy').pop() !== bg) return; // nhiều cửa sổ chồng nhau: phím chỉ tác động cửa sổ trên cùng
       if (e.key === 'Escape') close(null);
       if (e.key === 'Enter' && e.target.tagName === 'INPUT') { const p = $('.mf .pri', bg); if (p) p.click(); }
     };
@@ -616,7 +624,7 @@ function sellCfg(ctx) {
   const c = LS.get('sell.' + ctx, { op: '*', val: '' }); return OPS[c.op] ? c : { ...c, op: '*' };
 }
 function sellPrice(cost, cfg) {
-  const v = parseNum(cfg.val);
+  const v = ['*', '/', '%'].includes(cfg.op) ? parseFactor(cfg.val) : parseNum(cfg.val);
   if (cost == null || v == null) return null;
   return OPS[cfg.op](cost, v);
 }
@@ -1799,7 +1807,7 @@ async function openSettings() {
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-sk>✏️ Đổi hệ số</button><button class="btn" data-spw>🔑 Đổi mật khẩu quản lý</button><button class="btn bad" data-soff>Tắt chế độ</button></div>`
           : `<p class="small muted" style="margin:0 0 8px">Dùng cho máy của nhân viên: không có mật khẩu quản lý thì chỉ xem được bộ nhựa, giá bán và tồn kho; không xem được giá vốn, không vào được Hóa đơn, không sửa được bảng giá.</p><button class="btn pri" data-son>👥 Bật chế độ máy nhân viên</button>`;
         if (!c.on) { $('[data-son]', sb).onclick = async () => { if (await staffEnable()) drawStaff(); }; return; }
-        $('[data-sk]', sb).onclick = async () => { const k = await promptBox('Hệ số giá bán cho nhân viên xem', 'Giá bán = giá vốn × (vd 1,3)', c.k || '1,3'); if (k == null) return; if (parseNum(k) == null) return toast('Hệ số không hợp lệ', 'bad'); LS.set('staff', { ...staffCfg(), k: String(k).trim() }); drawStaff(); toast('Đã lưu hệ số', 'ok'); };
+        $('[data-sk]', sb).onclick = async () => { const k = await promptBox('Hệ số giá bán cho nhân viên xem', 'Giá bán = giá vốn × (vd 1,3)', c.k || '1,3'); if (k == null) return; if (!(parseFactor(k) > 0)) return toast('Hệ số không hợp lệ', 'bad'); LS.set('staff', { ...staffCfg(), k: String(k).trim() }); drawStaff(); toast('Đã lưu hệ số', 'ok'); };
         $('[data-spw]', sb).onclick = async () => { const pw = await askNewStaffPw('Đổi mật khẩu quản lý'); if (!pw) return; LS.set('staff', { ...staffCfg(), h: pwHash(pw) }); toast('Đã đổi mật khẩu quản lý', 'ok'); };
         $('[data-soff]', sb).onclick = async () => { if (!await confirmBox('Tắt chế độ máy nhân viên? Máy này sẽ dùng đủ chức năng như máy quản lý, không cần mật khẩu.', 'Tắt', false)) return; LS.set('staff', { ...staffCfg(), on: false }); setStaffUntil(0); applyCust(); drawStaff(); toast('Đã tắt chế độ máy nhân viên', 'ok'); };
       };
@@ -1913,7 +1921,7 @@ async function loadStockFile(file) {
         const v = parseNum(sh.raw[i][ti]); map[code] = v == null ? 0 : v; n++;
       }
       STOCK = { at: file.lastModified || Date.now(), fileName: file.name, n, map };
-      try { LS.set('stock', STOCK); } catch (e) { toast('Không lưu được tồn kho: ' + e.message, 'bad'); }
+      if (!LS.set('stock', STOCK)) toast('Bộ nhớ trình duyệt đầy, tồn kho chỉ dùng được tới khi đóng app.', 'bad', 6000);
       // cùng file đó có Giá vốn, Giá bán, Tên hàng: thay luôn bảng giá hóa đơn đang dùng
       let np = null;
       try { busy('Đang cập nhật bảng giá…'); np = await importPrices(file, defaultPriceId('inv'), 'inv', { wb: r, auto: true }); } catch (e) { console.error(e); } finally { busy(null); }
@@ -2152,7 +2160,7 @@ async function staffEnable() {
   const pw = await askNewStaffPw('👥 Bật chế độ máy nhân viên'); if (!pw) return false;
   const k = await promptBox('Hệ số giá bán cho nhân viên xem', 'Giá bán = giá vốn × (vd 1,3)', staffCfg().k || '1,3');
   if (k == null) return false;
-  if (parseNum(k) == null) { toast('Hệ số không hợp lệ', 'bad'); return false; }
+  if (!(parseFactor(k) > 0)) { toast('Hệ số không hợp lệ', 'bad'); return false; }
   const rec = newRecCode();
   LS.set('staff', { on: true, h: pwHash(pw), r: pwHash(rec.replace('-', '')), k: String(k).trim() });
   await showRecCode(rec);
@@ -2189,7 +2197,7 @@ async function resetWork() {
   const nAlt = Object.keys(altMap()).length, hasInv = !!S.invoice;
   if (!nKit && !nAlt && !hasInv) return toast('Không có gì cần làm mới: bộ nhựa đang là bản gốc và chưa có hóa đơn.', 'ok', 3500);
   const li = [];
-  if (nKit) li.push(`<li>Đưa <b>${nKit} bộ nhựa</b> đã sửa (mã thay thế, thêm / bớt món, số lượng) về bản gốc trong file</li>`);
+  if (nKit) li.push(`<li>Đưa <b>${nKit} bộ nhựa</b> đã sửa (mã thay thế, gạt bỏ, thêm / bớt món, số lượng) về bản gốc trong file</li>`);
   if (nAlt) li.push(`<li>Quên <b>${nAlt} mã thay thế</b> đã nhớ (lần nhập sau không tự thay nữa)</li>`);
   if (hasInv) li.push(`<li>Xóa hóa đơn đang làm</li>`);
   const ok = await modal({ title: '🧹 Làm mới', body: `<p style="margin-top:0">App sẽ:</p><ul>${li.join('')}</ul>
@@ -2309,7 +2317,7 @@ async function init() {
   $('#kitSearch').addEventListener('paste', e => {
     const t = (e.clipboardData || window.clipboardData).getData('text'), m = t.match(/\/xe\/([\w-]{4,40})/); if (!m) return;
     e.preventDefault(); e.target.value = t.trim().split(/\r?\n/)[0].replace(/https?:\S+/g, '').trim(); renderKits();
-    const s = S.kits.find(x => x.kits.some(k => k.id === m[1])); if (s) openKit(s.id, m[1]);
+    const x = window.webFindKit && window.webFindKit(m[1]); if (x) openKit(x.s.id, x.k.id);
   });
   $('#kitBack').onclick = closeKit;
   $('#kdPrint').onclick = printKitQuote;

@@ -12,13 +12,13 @@ const NAME = 'gkm-bonhuahonda', here = dirname(fileURLToPath(import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'gkm-trangkhach-'));
 const keyDir = join(process.env.LOCALAPPDATA || homedir(), 'GKM-TrangKhach'), keyFile = join(keyDir, 'khoa-ket-noi.txt');
 const zalo = (process.argv[2] || '').replace(/\D/g, '');
-function wr(args, { input, quiet, ok } = {}) {
+function wr(args, { input, quiet, ok, hint } = {}) {
   const r = spawnSync('npx', ['--yes', 'wrangler@4', ...args], { cwd: work, shell: process.platform === 'win32', encoding: 'utf8', input, stdio: [input == null ? 'inherit' : 'pipe', quiet ? 'pipe' : 'inherit', quiet ? 'pipe' : 'inherit'] });
-  if (r.status !== 0 && !ok) { if (quiet) console.error(r.stdout, r.stderr); throw new Error('Lỗi ở bước: wrangler ' + args.slice(0, 3).join(' ')); }
+  if (r.status !== 0 && !ok) { if (quiet) console.error(r.stdout, r.stderr); if (hint) { console.error('\n' + hint); process.exit(1); } throw new Error('Lỗi ở bước: wrangler ' + args.slice(0, 3).join(' ')); }
   return r;
 }
 cpSync(join(here, 'public'), join(work, 'public'), { recursive: true });
-if (/not authenticated/i.test((r => r.stdout + r.stderr)(wr(['whoami'], { quiet: true, ok: true })))) wr(['login', '--scopes', 'account:read', 'user:read', 'pages:write', 'd1:write']); // chỉ xin đúng quyền cần, không xin quyền thanh toán
+if (/not authenticated/i.test((r => r.stdout + r.stderr)(wr(['whoami'], { quiet: true, ok: true })))) wr(['login', '--scopes', 'account:read', 'user:read', 'pages:write', 'd1:write'], { hint: 'Chưa được cấp quyền Cloudflare. Trang xin quyền chỉ chờ 2 phút: chạy lại lệnh này rồi bấm Authorize ở trang vừa mở.' }); // chỉ xin đúng quyền cần, không xin quyền thanh toán
 const list = () => { const o = wr(['d1', 'list', '--json'], { quiet: true }).stdout; return JSON.parse(o.slice(o.indexOf('['))).find(d => d.name === NAME); };
 let db = list();
 if (!db) { wr(['d1', 'create', NAME, '--location', 'apac']); db = list(); }

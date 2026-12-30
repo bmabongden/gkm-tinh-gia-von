@@ -6,7 +6,7 @@ const DAY = 24 * 3600 * 1000;
 const LIFE = 12 * 3600 * 1000; // mỗi mã dùng được 12 giờ kể từ lúc phát
 const FAIL_WINDOW = 15 * 60 * 1000, FAIL_MAX = 20; // số lần nhập sai mã cho mỗi địa chỉ mạng
 const ZALO = '0398478910'; // Zalo của shop nhận tin khách
-const KIT_MAX = 20; // mỗi mã xem giá được bấy nhiêu xe khác nhau, trừ khi lúc phát chọn số khác hoặc không giới hạn
+const KIT_MAX = 10; // mỗi mã xem giá được bấy nhiêu xe khác nhau, trừ khi lúc phát chọn số khác hoặc không giới hạn
 const VIEW_MAX = 600; // số lượt tính giá tối đa của 1 thiết bị (mã không giới hạn thì không áp dụng)
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // bỏ 0 O 1 I L cho khỏi nhầm
 const COOKIE = 'gkm_s';
@@ -83,9 +83,9 @@ const countView = async (db, s, id) => {
   return s.seen + (add.meta.changes ? 1 : 0);
 };
 async function loadKit(db, id) {
-  const r = await db.prepare("SELECT json FROM kits WHERE ver = (SELECT v FROM meta WHERE k = 'ver') AND id = ?").bind(String(id || '')).first();
+  const r = await db.prepare("SELECT ver, json FROM kits WHERE ver = (SELECT v FROM meta WHERE k = 'ver') AND id = ?").bind(String(id || '')).first();
   if (!r) throw new Err(404, 'Không tìm thấy bộ nhựa này. Vui lòng tải lại trang.');
-  return JSON.parse(r.json);
+  return { ...JSON.parse(r.json), v: r.ver };
 }
 /** Giá tổng = phần cố định + các món tùy chọn đang giữ. Chỉ trả về tổng. */
 function total(k, on) {
@@ -96,7 +96,7 @@ function total(k, on) {
 async function kitView(db, s, id) {
   const k = await loadKit(db, id), seen = await countView(db, s, k.id);
   return json({
-    seen, id: k.id, name: k.name, groups: k.groups, doi: k.doi, imgs: k.imgs,
+    seen, v: k.v, id: k.id, name: k.name, groups: k.groups, doi: k.doi, imgs: k.imgs,
     opts: k.opts.map(({ id, name, note, kind, on, qty }) => ({ id, name, note, kind, on, qty })), fams: k.fams,
     ...total(k, new Set(k.opts.filter(o => o.on).map(o => o.id)))
   });
@@ -105,7 +105,7 @@ async function kitView(db, s, id) {
 const h = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 async function sharePage(db, u, p) {
   const m = p.match(/^\/xe\/([\w-]{4,40})(\.jpg)?$/); let k = null;
-  if (m) try { k = await loadKit(db, m[1]); } catch { }
+  if (m) try { k = await loadKit(db, m[1]); } catch (e) { if (!(e instanceof Err)) throw e; }
   if (m && m[2]) { if (!k || !k.imgs[0]) throw new Err(404, 'Không có ảnh'); return image(db, k.imgs[0] + 'f', 'public, max-age=86400'); }
   const url = u.origin + '/xe/' + (m ? m[1] : ''), pic = k && k.imgs[0] ? url + '.jpg' : u.origin + '/icon.png', name = k ? k.name : 'Không tìm thấy xe này';
   return new Response(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${h(name)}</title>
@@ -207,10 +207,10 @@ export default {
       if (p.startsWith('/api/') || p.startsWith('/img/')) {
         const s = await session(rq, db);
         if (p.startsWith('/img/')) return await image(db, p.slice(5));
-        if (p === '/api/me') { const m = await metaAll(db); return json({ ok: true, expires: s.expires, code: s.code, max: s.max || 0, seen: s.seen, zalo: m.zalo || ZALO, at: +m.at || 0 }); }
+        if (p === '/api/me') { const m = await metaAll(db); return json({ ok: true, now: Date.now(), expires: s.expires, code: s.code, max: s.max || 0, seen: s.seen, zalo: m.zalo || ZALO, at: +m.at || 0 }); }
         if (p === '/api/list') { const r = await db.prepare("SELECT json FROM lists WHERE ver = (SELECT v FROM meta WHERE k = 'ver')").first(); return json(r ? r.json : '[]'); }
         if (p === '/api/kit') return await kitView(db, s, u.searchParams.get('id'));
-        if (p === '/api/total' && rq.method === 'POST') { const b = await body(rq), k = await loadKit(db, b.id); await countView(db, s, k.id); return json(total(k, new Set(Array.isArray(b.on) ? b.on : []))); }
+        if (p === '/api/total' && rq.method === 'POST') { const b = await body(rq), k = await loadKit(db, b.id); if (b.v && b.v !== k.v) throw new Err(409, 'Bảng giá vừa được cập nhật, trang đã tải lại xe này. Vui lòng chọn lại.'); await countView(db, s, k.id); return json(total(k, new Set(Array.isArray(b.on) ? b.on : []))); }
         throw new Err(404, 'Không có trang này');
       }
       if (p.startsWith('/xe/')) return await sharePage(db, u, p);
