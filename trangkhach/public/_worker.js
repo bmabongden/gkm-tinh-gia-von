@@ -81,7 +81,7 @@ async function login(rq, db) {
   if (!ins.meta.changes) throw new Err(403, 'Mã này đã được dùng trên thiết bị khác. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
   return json({ ok: true, expires: c.expires }, 200, { 'Set-Cookie': `${COOKIE}=${t}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.floor((c.expires - now) / 1000)}` });
 }
-const full = () => new Err(401, `Mã bảo mật này đã đạt giới hạn. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.`, { done: true });
+const full = () => new Err(401, `Mã bảo mật này đã đạt giới hạn`, { done: true });
 /** Đếm theo số XE khác nhau: mở lại xe đã xem hoặc gạt món trong xe đó không mất thêm lượt. Trả về số xe đã xem.
  * Đủ lượt thì mã khóa, chỉ còn xe xem sau cùng là dùng tiếp được (để khách kịp chọn món, copy). */
 const countView = async (db, s, { id, name }) => {
