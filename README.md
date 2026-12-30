@@ -88,6 +88,7 @@ Trên máy của nhân viên: vào **⚙️ Cài đặt** → *Máy nhân viên*
 ## Trang khách tự tra bộ nhựa (🌐)
 Khách mở `bonhuahonda.giakhanhmotor.com`, nhập mã bí mật và tự xem giá bán **tổng** của bộ nhựa. Trang này đặt trên mạng nên tắt máy khách vẫn xem được.
 - **Chỉ một máy chủ** được phát mã và đưa dữ liệu lên. Trên máy đó vào **⚙️ Cài đặt** → *Trang khách*, dán khóa kết nối rồi bấm **Kết nối máy chủ**. Các máy khác để trống, vẫn chạy như cũ.
-- **Phát mã:** bấm **🌐 Trang khách** → **🎫 Phát mã mới** → **📋 Chép link và mã gửi khách**, dán vào Zalo. Mã dùng được 12 giờ, trên 1 điện thoại. Khách đổi điện thoại hoặc đổi trình duyệt thì bấm **🔁 Cho đổi máy**; muốn chặn thì bấm **Khóa mã**.
+- **Phát mã:** bấm **🌐 Trang khách** → **🎫 Phát mã mới** → **📋 Chép link và mã gửi khách**, dán vào Zalo. Mã dùng được 12 giờ, trên 1 điện thoại. Mỗi mã xem giá được tối đa **20 xe** khác nhau (sửa số được, hoặc tích **Không giới hạn** trước khi phát); mở lại xe đã xem hay gạt món không mất thêm lượt. Khách thấy số lượt đã dùng trên đầu trang. Khách đổi điện thoại hoặc đổi trình duyệt thì bấm **🔁 Cho đổi máy**; muốn chặn thì bấm **Khóa mã**.
+- **Khách gửi xe qua Zalo:** khách bấm Copy rồi dán, tin gồm tên xe dạng chữ, loại đã chọn và link có ảnh xe (link chỉ có tên và ảnh, không có giá). Sao chép cả tin rồi dán vào ô tìm ở tab Bộ nhựa là app mở đúng bộ đó.
 - **Cập nhật giá:** sau khi lấy bảng giá mới hoặc sửa bộ nhựa, bấm **⬆️ Cập nhật trang khách**. Mất mạng giữa chừng thì khách vẫn xem bản cũ.
 - Khách chỉ gạt được món ít dùng, thùng đồ và món theo phiên bản (125 / 150, đĩa / cơ, có tem / không tem). Giá vốn, mã phụ tùng và giá từng món không được gửi lên trang.
