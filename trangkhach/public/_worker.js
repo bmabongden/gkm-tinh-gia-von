@@ -71,7 +71,7 @@ async function login(rq, db) {
   }
   if (c.expires <= now) throw new Err(403, 'Mã này đã hết hạn (mỗi mã dùng trong 12 giờ). Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
   const l = await db.prepare('SELECT max, (SELECT COUNT(*) FROM seen WHERE code = lim.code) n FROM lim WHERE code = ?').bind(code).first();
-  if (l && l.max && l.n >= l.max) throw full(l.max);
+  if (l && l.max && l.n >= l.max) throw full();
   // máy đã đăng nhập mã này rồi thì vào lại, không tính thêm thiết bị
   const old = cookieOf(rq);
   if (old && await db.prepare('SELECT 1 x FROM sess WHERE t = ? AND code = ?').bind(await sha(old), code).first()) return json({ ok: true, expires: c.expires });
@@ -81,7 +81,7 @@ async function login(rq, db) {
   if (!ins.meta.changes) throw new Err(403, 'Mã này đã được dùng trên thiết bị khác. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
   return json({ ok: true, expires: c.expires }, 200, { 'Set-Cookie': `${COOKIE}=${t}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.floor((c.expires - now) / 1000)}` });
 }
-const full = max => new Err(401, `Mã này đã xem đủ ${max} xe nên đã khóa. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.`, { done: true });
+const full = () => new Err(401, `Mã bảo mật này đã đạt giới hạn. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.`, { done: true });
 /** Đếm theo số XE khác nhau: mở lại xe đã xem hoặc gạt món trong xe đó không mất thêm lượt. Trả về số xe đã xem.
  * Đủ lượt thì mã khóa, chỉ còn xe xem sau cùng là dùng tiếp được (để khách kịp chọn món, copy). */
 const countView = async (db, s, { id, name }) => {
@@ -89,7 +89,7 @@ const countView = async (db, s, { id, name }) => {
   if (add.meta.changes) await db.prepare('INSERT INTO pop (kit, day, name, n) VALUES (?, ?, ?, 1) ON CONFLICT (kit, day) DO UPDATE SET n = n + 1, name = excluded.name').bind(id, vnDay(now), name).run();
   if (!add.meta.changes) {
     const k = await db.prepare('SELECT at, (SELECT MAX(at) FROM seen WHERE code = ?1) last, (SELECT COUNT(*) FROM seen WHERE code = ?1) n FROM seen WHERE code = ?1 AND kit = ?2').bind(s.code, id).first();
-    if (!k || (s.max && k.n >= s.max && k.at !== k.last)) throw full(s.max);
+    if (!k || (s.max && k.n >= s.max && k.at !== k.last)) throw full();
   }
   const r = await db.prepare('UPDATE sess SET views = views + 1 WHERE t = ? AND views < ?').bind(s.t, s.max === 0 ? 1e9 : VIEW_MAX).run();
   if (!r.meta.changes) throw new Err(429, 'Đã xem quá nhiều lượt với mã này. Vui lòng nhắn Gia Khánh Motor.');
