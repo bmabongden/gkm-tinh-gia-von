@@ -4,11 +4,10 @@
  * - Giá vốn và mã phụ tùng không được đẩy lên đây, nên trang này có bị lộ cũng không lộ giá vốn. */
 const DAY = 24 * 3600 * 1000;
 const LIFE = 12 * 3600 * 1000; // mỗi mã dùng được 12 giờ kể từ lúc phát
-const FAIL_WINDOW = 15 * 60 * 1000, FAIL_MAX = 20; // số lần nhập sai mã cho mỗi địa chỉ mạng
+const FAIL_WINDOW = 15 * 60 * 1000, FAIL_MAX = 20, FAIL_ALL = 300; // số lần nhập sai mã cho mỗi địa chỉ mạng, và cho cả trang (mã chỉ có 6 số nên phải chặn dò)
 const ZALO = '0398478910'; // Zalo của shop nhận tin khách
 const KIT_MAX = 10; // mỗi mã xem giá được bấy nhiêu xe khác nhau, trừ khi lúc phát chọn số khác hoặc không giới hạn
 const VIEW_MAX = 600; // số lượt tính giá tối đa của 1 thiết bị (mã không giới hạn thì không áp dụng)
-const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // bỏ 0 O 1 I L cho khỏi nhầm
 const COOKIE = 'gkm_s';
 
 const SCHEMA = [
@@ -21,6 +20,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS sess_code ON sess (code)',
   'CREATE TABLE IF NOT EXISTS fails (ip TEXT, at INTEGER)',
   'CREATE INDEX IF NOT EXISTS fails_ip ON fails (ip, at)',
+  'CREATE INDEX IF NOT EXISTS fails_at ON fails (at)',
   // giới hạn số xe được xem giá của từng mã (0 = không giới hạn) và các xe mã đó đã xem
   'CREATE TABLE IF NOT EXISTS lim (code TEXT PRIMARY KEY, max INTEGER)',
   'CREATE TABLE IF NOT EXISTS seen (code TEXT, kit TEXT, PRIMARY KEY (code, kit)) WITHOUT ROWID',
@@ -46,7 +46,7 @@ const setMeta = (db, k, v) => db.prepare('INSERT INTO meta (k, v) VALUES (?, ?) 
 const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 function newCode() {
   let r = '';
-  while (r.length < 6) for (const b of crypto.getRandomValues(new Uint8Array(12))) if (b < 256 - 256 % ALPHA.length && r.length < 6) r += ALPHA[b % ALPHA.length];
+  while (r.length < 6) for (const b of crypto.getRandomValues(new Uint8Array(12))) if (b < 250 && r.length < 6) r += b % 10; // 6 chữ số
   return r;
 }
 
@@ -59,9 +59,10 @@ async function session(rq, db) {
   return s;
 }
 async function login(rq, db) {
-  const ip = rq.headers.get('CF-Connecting-IP') || '?', now = Date.now();
+  const ip0 = rq.headers.get('CF-Connecting-IP') || '?', ip = ip0.includes(':') ? ip0.split(':').slice(0, 4).join(':') : ip0, now = Date.now();
   const code = cleanCode((await body(rq)).code);
-  const f = await db.prepare('SELECT COUNT(*) n FROM fails WHERE ip = ? AND at > ?').bind(ip, now - FAIL_WINDOW).first();
+  const f = await db.prepare('SELECT COUNT(*) a, COALESCE(SUM(ip = ?), 0) n FROM fails WHERE at > ?').bind(ip, now - FAIL_WINDOW).first();
+  if (f.a >= FAIL_ALL) throw new Err(429, 'Trang đang tạm khóa nhập mã vì có quá nhiều lần nhập sai. Vui lòng thử lại sau 15 phút.');
   if (f.n >= FAIL_MAX) throw new Err(429, 'Nhập sai quá nhiều lần. Vui lòng đợi 15 phút rồi thử lại.');
   const c = code && await db.prepare('SELECT * FROM codes WHERE code = ?').bind(code).first();
   if (!c || c.revoked) {
@@ -152,24 +153,11 @@ async function admin(rq, env, path) {
     /* xe đã được xem: theo từng mã, hoặc các xe được xem nhiều nhất trong mấy ngày qua */
     case 'views': return { ok: true, list: (await db.prepare('SELECT kit id, at, (SELECT name FROM pop WHERE kit = seen.kit ORDER BY day DESC LIMIT 1) name FROM seen WHERE code = ? ORDER BY at DESC').bind(cleanCode((await body(rq)).code)).all()).results };
     case 'top': { const d = Math.max(1, Math.min(365, Math.floor(+(await body(rq)).days) || 30)); return { ok: true, list: (await db.prepare('SELECT kit id, MAX(name) name, SUM(n) n, MAX(day) last FROM pop WHERE day > ? GROUP BY kit ORDER BY n DESC, last DESC LIMIT 50').bind(vnDay(now - d * DAY)).all()).results }; }
+    case 'tg': return await tgAdmin(rq, env, m);
     case 'settings': { const b = await body(rq); await setMeta(db, 'zalo', String(b.zalo || '').replace(/[^0-9]/g, '').slice(0, 15)).run(); return { ok: true }; }
     case 'codes': {
-      const b = await body(rq), dev = Math.max(1, Math.min(20, Math.floor(+b.maxDev) || 1));
-      const max = b.maxKit === undefined ? KIT_MAX : Math.max(0, Math.min(9999, Math.floor(+b.maxKit) || 0));
-      await db.batch([ // dọn mã đã hết hạn quá 7 ngày
-        db.prepare('DELETE FROM sess WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
-        db.prepare('DELETE FROM lim WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
-        db.prepare('DELETE FROM seen WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
-        db.prepare('DELETE FROM pop WHERE day < ?').bind(vnDay(now - 365 * DAY)),
-        db.prepare('DELETE FROM codes WHERE expires < ?').bind(now - 7 * DAY)]);
-      for (let i = 0; i < 5; i++) {
-        const code = newCode();
-        const r = await db.prepare('INSERT OR IGNORE INTO codes (code, note, created, expires, max_dev) VALUES (?, ?, ?, ?, ?)').bind(code, String(b.note || '').slice(0, 80), now, now + LIFE, dev).run();
-        if (!r.meta.changes) continue;
-        await db.prepare('INSERT OR REPLACE INTO lim (code, max) VALUES (?, ?)').bind(code, max).run();
-        return { ok: true, code, expires: now + LIFE, max };
-      }
-      throw new Err(500, 'Chưa tạo được mã, thử lại');
+      const b = await body(rq);
+      return { ok: true, ...await issueCode(db, b.maxKit === undefined ? KIT_MAX : Math.floor(+b.maxKit) || 0, Math.floor(+b.maxDev) || 1) };
     }
     case 'revoke': { const c = cleanCode((await body(rq)).code); await db.batch([db.prepare('UPDATE codes SET revoked = 1 WHERE code = ?').bind(c), db.prepare('DELETE FROM sess WHERE code = ?').bind(c)]); return { ok: true }; }
     case 'reset': { const c = cleanCode((await body(rq)).code); await db.prepare('DELETE FROM sess WHERE code = ?').bind(c).run(); return { ok: true }; }
@@ -204,6 +192,80 @@ async function admin(rq, env, path) {
 }
 const listCodes = async (db, now) => (await db.prepare('SELECT c.code, c.note, c.created, c.expires, c.max_dev maxDev, COUNT(s.t) dev, COALESCE(SUM(s.views), 0) views, (SELECT max FROM lim WHERE code = c.code) max, (SELECT COUNT(*) FROM seen WHERE code = c.code) seen FROM codes c LEFT JOIN sess s ON s.code = c.code WHERE c.revoked = 0 AND c.expires > ? GROUP BY c.code ORDER BY c.created DESC').bind(now).all()).results;
 
+/** Phát 1 mã mới. max: số xe được xem giá, 0 là không giới hạn */
+async function issueCode(db, max, dev = 1) {
+  const now = Date.now(); max = Math.max(0, Math.min(9999, max)); dev = Math.max(1, Math.min(20, dev));
+  await db.batch([ // dọn mã đã hết hạn quá 7 ngày
+    db.prepare('DELETE FROM sess WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
+    db.prepare('DELETE FROM lim WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
+    db.prepare('DELETE FROM seen WHERE code IN (SELECT code FROM codes WHERE expires < ?)').bind(now - 7 * DAY),
+    db.prepare('DELETE FROM pop WHERE day < ?').bind(vnDay(now - 365 * DAY)),
+    db.prepare('DELETE FROM codes WHERE expires < ?').bind(now - 7 * DAY)]);
+  for (let i = 0; i < 5; i++) {
+    const code = newCode();
+    const r = await db.prepare('INSERT OR IGNORE INTO codes (code, note, created, expires, max_dev) VALUES (?, ?, ?, ?, ?)').bind(code, '', now, now + LIFE, dev).run();
+    if (!r.meta.changes) continue;
+    await db.prepare('INSERT OR REPLACE INTO lim (code, max) VALUES (?, ?)').bind(code, max).run();
+    return { code, expires: now + LIFE, max };
+  }
+  throw new Err(500, 'Chưa tạo được mã, thử lại');
+}
+/* ---------------- bot Telegram: gửi /bnhd vào nhóm thì bot trả tin nhắn có mã mới ---------------- */
+const TG_KEYS = "('tgToken', 'tgSecret', 'tgBot', 'tgChats', 'tgPend', 'tgLast')";
+async function tg(env, token, method, data) {
+  let o; try { o = await (await fetch(`${env.TG_API || 'https://api.telegram.org'}/bot${token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) })).json(); } catch { throw new Err(502, 'Không gọi được Telegram, thử lại sau ít phút.'); }
+  if (!o.ok) throw new Err(o.error_code === 401 || o.error_code === 404 ? 400 : 502, o.error_code === 401 || o.error_code === 404 ? 'Mã bot (token) không đúng. Copy lại từ BotFather.' : 'Telegram báo lỗi: ' + String(o.description || '').slice(0, 150));
+  return o.result;
+}
+const tgList = v => { try { return JSON.parse(v || '[]'); } catch { return []; } };
+const tgState = m => ({ bot: m.tgBot || '', chats: tgList(m.tgChats), pend: tgList(m.tgPend) });
+async function tgAdmin(rq, env, m) {
+  const db = env.DB, b = await body(rq), say = (id, text) => tg(env, m.tgToken, 'sendMessage', { chat_id: id, text }).catch(() => { });
+  if (b.token) {
+    const token = String(b.token).trim(); if (!/^\d{5,15}:[\w-]{30,60}$/.test(token)) throw new Err(400, 'Mã bot (token) không đúng dạng. Copy lại từ BotFather.');
+    const me = await tg(env, token, 'getMe'), url = new URL(rq.url).origin + '/api/tg', old = await tg(env, token, 'getWebhookInfo');
+    // bot của app đặt hàng nhận lệnh kiểu khác, gắn vào đây thì /layhang ngừng chạy
+    if (/^dathanggiakhanhbot$/i.test(me.username) || (old.url && old.url !== url)) throw new Err(409, `Bot @${me.username} đang dùng cho chương trình khác. Hãy tạo một bot mới riêng cho trang khách.`);
+    const secret = (await sha(crypto.randomUUID() + crypto.randomUUID())).slice(0, 48);
+    await db.batch([db.prepare(`DELETE FROM meta WHERE k IN ('tgLast'${m.tgBot === me.username ? '' : ", 'tgChats', 'tgPend'"})`), setMeta(db, 'tgToken', token), setMeta(db, 'tgSecret', secret), setMeta(db, 'tgBot', me.username)]);
+    await tg(env, token, 'setWebhook', { url, secret_token: secret, allowed_updates: ['message'], drop_pending_updates: true });
+    await tg(env, token, 'setMyCommands', { commands: [{ command: 'bnhd', description: 'Lấy link và mã xem giá bộ nhựa Honda gửi khách' }] });
+  } else if (b.allow || b.drop) {
+    const st = tgState(m), id = +(b.allow || b.drop), c = st.pend.find(x => x.id === id);
+    if (b.allow && !c) throw new Err(404, 'Không thấy nhóm này. Gửi lại /bnhd trong nhóm rồi thử lại.');
+    const chats = st.chats.filter(x => x.id !== id); if (b.allow) chats.push(c);
+    await db.batch([setMeta(db, 'tgChats', JSON.stringify(chats)), setMeta(db, 'tgPend', JSON.stringify(st.pend.filter(x => x.id !== id)))]);
+    if (b.allow) await say(id, 'Nhóm đã được kết nối. Gửi /bnhd để lấy link và mã gửi khách.');
+  } else if (b.off) {
+    if (m.tgToken) await tg(env, m.tgToken, 'deleteWebhook').catch(() => { });
+    await db.prepare(`DELETE FROM meta WHERE k IN ${TG_KEYS}`).run();
+  }
+  return { ok: true, tg: tgState(await metaAll(db)) };
+}
+async function tgHook(rq, env) {
+  const db = env.DB, m = await metaAll(db), done = json({ ok: true });
+  if (!m.tgSecret || await sha('t|' + (rq.headers.get('X-Telegram-Bot-Api-Secret-Token') || '')) !== await sha('t|' + m.tgSecret)) throw new Err(401, 'Không hợp lệ');
+  const up = await body(rq), g = up.message, c = g && g.chat, q = g && typeof g.text === 'string' && g.text.trim().match(/^\/bnhd(?:@(\w+))?(?:\s+(\d{1,4}))?\s*$/i);
+  if (!q || !c || (q[1] && q[1].toLowerCase() !== m.tgBot.toLowerCase())) return done;
+  if (Date.now() / 1000 - g.date > 600) return done; // lệnh cũ (Telegram gửi bù) thì bỏ qua
+  // Telegram có thể gửi lại cùng 1 tin: chỉ phát mã 1 lần
+  const one = await db.prepare("INSERT INTO meta (k, v) VALUES ('tgLast', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v WHERE v <> excluded.v").bind(String(up.update_id)).run();
+  if (!one.meta.changes) return done;
+  const st = tgState(m), send = d => tg(env, m.tgToken, 'sendMessage', { chat_id: c.id, ...d });
+  try {
+    if (!st.chats.some(x => x.id === c.id)) {
+      const name = String(c.title || [c.first_name, c.last_name].filter(Boolean).join(' ') || c.id).slice(0, 80);
+      await setMeta(db, 'tgPend', JSON.stringify([...st.pend.filter(x => x.id !== c.id), { id: c.id, name }].slice(-5))).run();
+      await send({ text: 'Nhóm này chưa được phép lấy mã. Mở app GKM Tính giá vốn trên máy chủ, vào Cài đặt, mục Trang khách, bấm Cho phép.' }); return done;
+    }
+    const r = await issueCode(db, q[2] === undefined ? KIT_MAX : +q[2]), t = new Date(r.expires + 7 * 3600 * 1000).toISOString();
+    const text = `Gia Khánh Motor gửi bạn link tự tra giá bộ nhựa Honda:\n${new URL(rq.url).origin}\nMã bí mật: ${r.code.slice(0, 3)} ${r.code.slice(3)}\nMã dùng đến ${t.slice(11, 16)} ${t.slice(8, 10)}-${t.slice(5, 7)}, chỉ dùng trên 1 điện thoại${r.max ? `, xem giá được ${r.max} xe` : ''}.`;
+    const plain = { text, link_preview_options: { is_disabled: true } };
+    // nút copy của Telegram nhận tối đa 256 ký tự; máy chủ Telegram không nhận nút thì vẫn gửi tin chữ
+    await send({ ...plain, ...(text.length <= 256 ? { reply_markup: { inline_keyboard: [[{ text: '📋 Copy tin gửi khách', copy_text: { text } }]] } } : {}) }).catch(() => send(plain));
+  } catch (e) { console.error('tg', e.message); }
+  return done;
+}
 const oldCodes = async (db, now) => (await db.prepare('SELECT c.code, c.created, c.expires, c.revoked, (SELECT COUNT(*) FROM seen WHERE code = c.code) seen FROM codes c WHERE (c.revoked = 1 OR c.expires <= ?1) AND c.expires > ?2 ORDER BY c.created DESC LIMIT 200').bind(now, now - 7 * DAY).all()).results;
 
 export default {
@@ -216,6 +278,7 @@ export default {
       }
       if (p.startsWith('/api/')) await ensure(db);
       if (p === '/api/login' && rq.method === 'POST') return await login(rq, db);
+      if (p === '/api/tg' && rq.method === 'POST') return await tgHook(rq, env);
       if (p.startsWith('/api/') || p.startsWith('/img/')) {
         const s = await session(rq, db);
         if (p.startsWith('/img/')) return await image(db, p.slice(5));

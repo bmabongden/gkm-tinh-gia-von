@@ -197,7 +197,7 @@
   window.webAuto = () => auto();
 
   /* ---------- cửa sổ Trang khách ---------- */
-  const show = c => c.slice(0, 3) + '-' + c.slice(3);
+  const show = c => c.slice(0, 3) + ' ' + c.slice(3);
   const msgOf = (code, exp, max) => `Gia Khánh Motor gửi bạn link tự tra giá bộ nhựa Honda:\n${cfg().url || DEF_URL}\nMã bí mật: ${show(code)}\nMã dùng đến ${fmtTime(exp)}, chỉ dùng trên 1 điện thoại${max ? `, xem giá được ${max} xe` : ''}.`;
   const copyMsg = async (code, exp, max) => {
     try { await navigator.clipboard.writeText(msgOf(code, exp, max)); toast('Đã chép link và mã. Mở Zalo rồi nhấn Ctrl+V.', 'ok', 4000); }
@@ -283,12 +283,29 @@
       setCfg({ ok: true, k: cfg().k || staffCfg().k || '1,3' }); renderBtn(); toast('Đã kết nối. Máy này là máy chủ của trang khách.', 'ok', 5000); return true;
     } catch (e) { LS.set('web', old); toast('Chưa kết nối được: ' + e.message, 'bad', 7000); return false; }
   }
+  /** Bot Telegram: gửi /bnhd vào nhóm là có tin nhắn kèm mã để chép cho khách */
+  async function tgBox(el, data = {}) {
+    let t; try { t = (await call('tg', data)).tg; } catch (e) { if (Object.keys(data).length) { toast(e.message, 'bad', 7000); return tgBox(el); } el.innerHTML = `Bot Telegram: <span style="color:var(--bad)">${esc(e.message)}</span>`; return; }
+    if (!el.isConnected) return;
+    const li = (c, b) => `<div class="row" style="gap:8px;margin-top:6px"><span class="grow">${esc(c.name)}</span>${b}</div>`;
+    el.innerHTML = `<b style="color:var(--ink)">🤖 Lấy mã bằng Telegram</b>` + (t.bot ? `<p style="margin:4px 0">Bot <b>@${esc(t.bot)}</b> đang chạy. Gửi <b>/bnhd</b> trong nhóm được phép là có mã.</p>
+      ${t.chats.map(c => li(c, `<button class="btn sm" data-tdrop="${c.id}">Bỏ nhóm này</button>`)).join('')}${t.pend.map(c => li(c, `<button class="btn sm pri" data-tallow="${c.id}">Cho phép</button>`)).join('')}
+      ${t.chats.length ? '' : '<p style="margin:6px 0">Thêm bot vào nhóm, đặt bot làm <b>quản trị viên</b>, gửi <b>/bnhd</b> trong nhóm rồi bấm Kiểm tra lại và Cho phép.</p>'}
+      <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm" data-tre>Kiểm tra lại</button><button class="btn sm bad" data-toff>Gỡ bot</button></div>`
+      : `<p style="margin:4px 0">Mở Telegram, nhắn <b>@BotFather</b> lệnh <b>/newbot</b> để tạo bot mới, rồi dán mã bot (token) vào đây. Không dùng lại bot của app đặt hàng.</p>
+      <div class="row" style="gap:6px"><input type="password" data-tk autocomplete="off" class="grow" placeholder="Mã bot (token)"><button class="btn" data-tset>Kết nối bot</button></div>`);
+    const on = (a, f) => $$(`[data-${a}]`, el).forEach(b => b.onclick = () => { const d = f(b); if (d) { b.disabled = true; tgBox(el, d); } });
+    on('tdrop', b => ({ drop: +b.dataset.tdrop })); on('tallow', b => ({ allow: +b.dataset.tallow })); on('tre', () => ({}));
+    on('tset', () => { const token = $('[data-tk]', el).value.trim(); if (!token) { toast('Chưa dán mã bot', 'bad'); return null; } return { token }; });
+    $$('[data-toff]', el).forEach(b => b.onclick = async () => { if (await confirmBox('Gỡ bot thì lệnh /bnhd sẽ không trả lời nữa.', 'Gỡ bot', false)) tgBox(el, { off: true }); });
+  }
   window.webSettings = box => {
     const draw = () => {
-      box.innerHTML = isServer() ? `<p class="small muted" style="margin:0 0 8px">✅ Máy này là <b>máy chủ</b> của trang <b>${esc(cfg().url)}</b>. Phát mã và cập nhật ở nút 🌐 Trang khách trên cùng.</p><button class="btn bad" data-off>Ngắt kết nối máy này</button>`
+      box.innerHTML = isServer() ? `<p class="small muted" style="margin:0 0 8px">✅ Máy này là <b>máy chủ</b> của trang <b>${esc(cfg().url)}</b>. Phát mã và cập nhật ở nút 🌐 Trang khách trên cùng.</p><button class="btn bad" data-off>Ngắt kết nối máy này</button><div data-tg style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line)" class="small muted">Đang tải phần bot Telegram…</div>`
         : `<p class="small muted" style="margin:0 0 8px">Chỉ dùng cho <b>một máy chủ duy nhất</b>. Các máy khác để trống.</p>
           <label class="fld"><span>Địa chỉ trang khách</span><input type="text" data-wu value="${esc(cfg().url || DEF_URL)}"></label>
           <label class="fld" style="margin-top:8px"><span>Khóa kết nối</span><input type="password" data-wk autocomplete="off"></label><button class="btn" data-wc style="margin-top:8px">Kết nối máy chủ</button>`;
+      if (isServer()) tgBox($('[data-tg]', box));
       if (isServer()) $('[data-off]', box).onclick = async () => { if (await confirmBox('Máy này sẽ không phát mã và cập nhật trang khách được nữa. Trang khách vẫn chạy với dữ liệu hiện có.', 'Ngắt kết nối', false)) { setCfg({ key: '', ok: false }); renderBtn(); draw(); } };
       else $('[data-wc]', box).onclick = async () => { const k = $('[data-wk]', box).value; if (!k.trim()) return toast('Chưa nhập khóa kết nối', 'bad'); if (await connect($('[data-wu]', box).value, k)) draw(); };
     };

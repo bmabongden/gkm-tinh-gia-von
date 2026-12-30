@@ -26,7 +26,7 @@ function showLogin(msg) { st.me = null; $('#left').textContent = ''; view('login
 const boxes = () => { const v = $('#code').value, on = document.activeElement === $('#code'); $$('.otp i').forEach((b, i) => { b.textContent = v[i] || ''; b.className = on && i === Math.min(v.length, 5) ? 'on' : ''; }); };
 $('#code').oninput = e => {
   // khách dán cả tin nhắn thì tự lấy đúng mã trong đó
-  const v = e.target.value.toUpperCase(), m = v.match(/MẬT\s*:?\s*([A-Z0-9]{3})-?([A-Z0-9]{3})(?![A-Z0-9])/);
+  const v = e.target.value.toUpperCase(), m = v.match(/MẬT\s*:?\s*([A-Z0-9]{3})[\s-]?([A-Z0-9]{3})(?![A-Z0-9])/);
   e.target.value = m ? m[1] + m[2] : v.replace(/[^A-Z0-9]/g, '').slice(0, 6); $('#loginErr').textContent = ''; boxes();
   if (e.target.value.length === 6) login();
 };
@@ -52,7 +52,7 @@ async function start() {
   st.me = await api('me'); st.skew = st.me.now - Date.now(); // đồng hồ điện thoại sai giờ vẫn tính đúng hạn mã
   st.kits = (await api('list')).map(k => ({ ...k, s: strip(k.name + ' ' + k.groups.join(' ')) }));
   $('#upd').textContent = st.me.at ? 'Giá tham khảo cập nhật ' + new Date(st.me.at).toLocaleDateString('vi-VN') : '';
-  const c = st.me.code; $('#who').innerHTML = `<small>Mã của bạn </small><b>${esc(c.slice(0, 3) + '-' + c.slice(3))}</b>`;
+  const c = st.me.code; $('#who').innerHTML = `<small>Mã của bạn </small><b>${esc(c.slice(0, 3) + ' ' + c.slice(3))}</b>`;
   tick(); chips(); route();
 }
 
