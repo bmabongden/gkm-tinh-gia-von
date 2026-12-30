@@ -77,7 +77,7 @@ function draw() {
   const hit = st.kits.filter(k => (!st.group || k.groups.includes(st.group)) && toks.every(t => k.s.includes(t)));
   $('#picked').hidden = !st.group; $('#picked').innerHTML = `${esc(st.group)} <span aria-label="Bỏ chọn nhóm">✕</span>`;
   $('#count').textContent = hit.length ? `${hit.length} bộ nhựa${st.group ? ' ' + st.group : ''}` : st.kits.length ? 'Không thấy xe này. Thử gõ ngắn hơn, ví dụ “vision” hoặc “2021”, hoặc bấm “Tất cả”.' : 'Trang đang được cập nhật dữ liệu, vui lòng quay lại sau.';
-  $('#grid').innerHTML = hit.slice(0, st.shown).map(k => { const [n, c] = cut(k.name); return `<button class="card" data-id="${esc(k.id)}"><span class="pic">${k.img ? thumb(k.img, 1) : 'Chưa có ảnh'}</span><b>${esc(n)}</b>${c ? `<small>${esc(c)}</small>` : ''}<em>Xem giá</em></button>`; }).join('');
+  $('#grid').innerHTML = hit.slice(0, st.shown).map(k => { const [n, c] = cut(k.name); return `<button class="card" data-id="${esc(k.id)}"><span class="pic">${k.img ? thumb(k.img, 1) : 'Chưa có ảnh'}</span><b>${esc(n)}</b>${c ? `<small>${esc(c)}</small>` : ''}</button>`; }).join('');
   $('#more').hidden = hit.length <= st.shown;
 }
 $('#grid').onclick = e => { const b = e.target.closest('.card'); if (b) { st.scroll = scrollY; location.hash = 'xe=' + encodeURIComponent(b.dataset.id); } };
