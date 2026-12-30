@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '3.9';
+const APP_VERSION = '3.10';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -1111,16 +1111,34 @@ function kitSaleSource() { return defaultPriceId('inv') || ''; }
  * info: ghi chú khác, chỉ hiện để biết */
 const NOTE_SKIP = /^(0|1|\*|dung chung|s)$/;
 const NOTE_RARE = /\b(it dung|it ban|khong ban|ko ban|0 ban)\b/;
-const NOTE_VER = /\bsh ?1(25|50|60)\b|\b1(10|25|50|60) ?i\b|\bcbs\b|\babs\b|\bphanh (co|dia)\b|^(dia|co)\b|\bdia (duc|nan)\b|\bco nan\b|\b(co|ko|khong|0) tem\b|\blogo\b|\bchan chong\b|\bchu honda mau\b|\bmui rua\b|\bma thay the cho nhau\b/;
+const NOTE_VER = /\bsh ?1(25|50|60)\b|\b1(10|25|50|60) ?i\b|\bcbs\b|\babs\b|\bphanh (co|dia)\b|^(dia|co)\b|\bdia (duc|nan)\b|\bco nan\b|\blogo\b|\bchan chong\b|\bchu honda mau\b|\bmui rua\b|\bma thay the cho nhau\b/;
 /** Loại phiên bản: chỉ so các nhóm cùng loại (SH 125 với SH 150, CBS với ABS…) */
 const VER_FAM = [['sh', /\bsh ?1(25|50|60)\b|\b1(10|25|50|60) ?i\b/, 'Đời máy (125 / 150 / 160)'], ['phanh', /\bcbs\b|\babs\b|\bphanh\b|^(dia|co)\b|\bdia (duc|nan)\b|\bco nan\b/, 'Phanh / vành'], ['tem', /\btem\b/, 'Tem'], ['logo', /\blogo\b/, 'Logo'], ['chan', /\bchan chong\b/, 'Chân chống'], ['chu', /\bchu honda\b/, 'Màu chữ Honda'], ['mui', /\bmui rua\b/, 'Mui rùa'], ['alt', /\bma thay the\b/, 'Mã thay thế']];
 const verFam = n => (VER_FAM.find(f => f[1].test(n)) || ['khac', null, 'Phiên bản'])[0];
+/** Có tem / không tem: file ghi "Có tem", "Ko tem", "0 tem", "o tem", "Ổ khóa 0 tem", "Ít dùng(Cánh trong 0 tem phải)"…
+ * "Không bán, dùng mã … (không tem)" là chỉ mã thay thế, không phải lựa chọn tem. */
+const TEM_KO = /\b(ko|khong|0|o) tem\b/, TEM_CO = /\bco tem\b/;
+const temOf = n => !n || /\bdung ma\b/.test(n) ? null : TEM_CO.test(n) ? 'co' : TEM_KO.test(n) ? 'ko' : null;
+const temSlot = n => n.replace(NOTE_RARE, ' ').replace(/\b(co|ko|khong|0|o) tem\b/g, ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+const TEM_LABEL = { co: 'Có tem', ko: 'Không tem' };
 const partBase = name => strip(String(name || '').replace(/\*[^*]*\*?/g, ' ')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 function kitNotes(k) {
   const out = new Map(), live = k.parts;
   // nhóm phiên bản: theo nội dung ghi chú (bỏ chữ "ít dùng"…)
   const verKey = n => n.replace(NOTE_RARE, '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
   const groups = new Map();
+  // tem: mã ghi có/không tem + mã cùng vị trí không ghi gì về tem (vd "Cánh trong phải" đi cặp "Cánh trong 0 tem phải")
+  const tem = new Map(), temImplied = new Set(), slotSt = new Map();
+  live.forEach(p => { const n = strip(p.note), st = temOf(n); if (!st) return; tem.set(p.id, st); const sl = temSlot(n); if (sl) { if (!slotSt.has(sl)) slotSt.set(sl, new Set()); slotSt.get(sl).add(st); } });
+  live.forEach(p => {
+    const n = strip(p.note); if (!n || tem.has(p.id) || NOTE_SKIP.test(n)) return;
+    const ss = slotSt.get(temSlot(n)); if (!ss || ss.size !== 1) return;
+    tem.set(p.id, ss.has('ko') ? 'co' : 'ko'); temImplied.add(p.id);
+  });
+  live.forEach(p => {
+    const st = tem.get(p.id); if (!st) return;
+    const g = 'tem:' + st; if (!groups.has(g)) groups.set(g, { label: TEM_LABEL[st], fam: 'tem', ids: [] }); groups.get(g).ids.push(p.id);
+  });
   live.forEach(p => {
     const n = strip(p.note); if (!n || NOTE_SKIP.test(n)) return;
     if (NOTE_VER.test(n)) { const g = verKey(n); if (!groups.has(g)) groups.set(g, { label: String(p.note).trim(), fam: verFam(n), ids: [] }); groups.get(g).ids.push(p.id); }
@@ -1141,7 +1159,12 @@ function kitNotes(k) {
     const has = n && !NOTE_SKIP.test(n);
     const tips = [];
     let kind = has ? 'info' : null;
-    if (has && NOTE_VER.test(n)) {
+    if (tem.has(p.id)) {
+      kind = 'ver';
+      const st = tem.get(p.id), other = st === 'co' ? 'ko' : 'co';
+      const pair = groups.has('tem:' + other);
+      tips.push(`${TEM_LABEL[st]}${temImplied.has(p.id) ? ' (cùng vị trí với mã ghi ' + TEM_LABEL[other].toLowerCase() + ')' : ''}${pair ? `: bộ có cả mã ${TEM_LABEL[other].toLowerCase()}, chỉ giữ 1 loại.` : '.'}`);
+    } else if (has && NOTE_VER.test(n)) {
       kind = 'ver';
       const mine = verAll.find(g => g.ids.includes(p.id));
       const others = verAll.filter(g => g !== mine && g.fam === mine.fam).map(g => g.label);
@@ -1150,7 +1173,7 @@ function kitNotes(k) {
     if (dupOf.has(p.id)) { if (kind !== 'ver') kind = 'dup'; tips.push(`Trùng tên với mã ${dupOf.get(p.id).join(', ')}: có thể tính 2 lần.`); }
     if (has && NOTE_RARE.test(n)) { kind = 'rare'; tips.unshift(/khong ban|ko ban|0 ban/.test(n) ? 'Không bán / ít bán: nên gạt bỏ, trừ khi khách cần.' : 'Ít dùng: nên gạt bỏ, trừ khi khách cần.'); }
     if (!kind && p.share) kind = 'share';
-    if (kind) out.set(p.id, { kind, note: has ? raw : '', share: !!p.share, tip: tips.join(' ') });
+    if (kind) out.set(p.id, { kind, note: has ? raw : '', tem: tem.get(p.id) || null, share: !!p.share, tip: tips.join(' ') });
   });
   return { map: out, verList };
 }
@@ -1160,7 +1183,8 @@ function noteCell(w) {
   if (!w) return '';
   const [cls, ic] = NOTE_TAG[w.kind];
   const txt = w.note || (w.kind === 'dup' ? 'Trùng tên chi tiết' : '');
-  return `${txt ? `<span class="tag ${cls} pnote" title="${esc(w.tip || w.note)}">${ic} ${esc(txt)}</span>` : ''}${w.share ? ' <span class="tag share pnote">♻️ Dùng chung</span>' : ''}${w.tip ? `<div class="pnote-tip">${esc(w.tip)}</div>` : ''}`;
+  const temTag = w.tem && !temOf(strip(w.note)) ? ` <span class="tag warn pnote">🏷️ ${TEM_LABEL[w.tem]}</span>` : '';
+  return `${txt ? `<span class="tag ${cls} pnote" title="${esc(w.tip || w.note)}">${ic} ${esc(txt)}</span>` : ''}${temTag}${w.share ? ' <span class="tag share pnote">♻️ Dùng chung</span>' : ''}${w.tip ? `<div class="pnote-tip">${esc(w.tip)}</div>` : ''}`;
 }
 function computeKit(kit) {
   ensureKit(kit);
