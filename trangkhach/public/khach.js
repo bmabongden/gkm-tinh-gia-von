@@ -22,7 +22,7 @@ async function api(path, data) {
 const view = id => { for (const v of ['login', 'list', 'kit']) $('#' + v).hidden = v !== id; $('#back').hidden = id !== 'kit'; $('#notes').hidden = $('#bar').hidden = id === 'login'; $('#buy').hidden = true; document.body.dataset.v = id; };
 
 /* ---------- đăng nhập ---------- */
-function showLogin(msg) { st.me = null; $('#left').textContent = ''; view('login'); $('#loginErr').textContent = msg || ''; $('#ask').hidden = !msg; }
+function showLogin(msg) { st.me = null; $('#left').textContent = ''; view('login'); $('#loginErr').textContent = msg || ''; }
 /** Mã hết lượt: về màn hình nhập mã, quên luôn xe đang mở để mã mới không tự mất 1 lượt */
 const over = () => st.me && st.me.max && st.me.seen >= st.me.max;
 function lock(msg) { const max = st.me && st.me.max; st.kit = null; history.replaceState(null, '', location.pathname); $('#kit').innerHTML = ''; showLogin(msg || `Mã này đã xem đủ ${max} xe nên đã khóa. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.`); scrollTo(0, 0); }
