@@ -107,10 +107,10 @@ async function sharePage(db, u, p) {
   const m = p.match(/^\/xe\/([\w-]{4,40})(\.jpg)?$/); let k = null;
   if (m) try { k = await loadKit(db, m[1]); } catch (e) { if (!(e instanceof Err)) throw e; }
   if (m && m[2]) { if (!k || !k.imgs[0]) throw new Err(404, 'Không có ảnh'); return image(db, k.imgs[0] + 'f', 'public, max-age=86400'); }
-  const url = u.origin + '/xe/' + (m ? m[1] : ''), pic = k && k.imgs[0] ? url + '.jpg' : u.origin + '/icon.png', name = k ? k.name : 'Không tìm thấy xe này';
+  const url = u.origin + '/xe/' + (m ? m[1] : ''), pic = k && k.imgs[0] ? url + '.jpg' : u.origin + '/icon-192.png', name = k ? k.name : 'Không tìm thấy xe này';
   return new Response(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${h(name)}</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Gia Khánh Motor"><meta property="og:title" content="${h(name)}"><meta property="og:description" content="Bộ nhựa Honda chính hãng | Gia Khánh Motor"><meta property="og:url" content="${h(url)}"><meta property="og:image" content="${h(pic)}"><meta property="og:image:type" content="image/${pic.endsWith('.jpg') ? 'jpeg' : 'png'}">
-<link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css"></head><body><header class="shop"><img class="logo" src="/logo.webp" alt="Gia Khánh Motor" width="560" height="118"></header><main class="share">${k && k.imgs[0] ? `<img src="${h(pic)}" alt="">` : ''}<h1>${h(name)}</h1></main></body></html>`,
+<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head><body><header class="shop"><img class="logo" src="/logo-trang.webp" alt="Gia Khánh Motor" width="664" height="124"><a class="tel" href="tel:0398478910"><b>0398 478 910</b></a></header><main class="share">${k && k.imgs[0] ? `<img src="${h(pic)}" alt="">` : ''}<h1>${h(name)}</h1><a class="btn pri" href="/${k ? '#xe=' + k.id : ''}">${k ? 'Tra giá xe này' : 'Về trang tra giá'}</a></main></body></html>`,
     { status: k ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Content-Security-Policy': CSP, ...SEC } });
 }
 async function image(db, h, cache = 'private, max-age=86400, immutable') {

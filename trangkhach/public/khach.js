@@ -15,7 +15,7 @@ async function api(path, data) {
   if (!r.ok) { if (r.status === 401) showLogin(st.me ? o.error : ''); throw Object.assign(new Error(o.error), { status: r.status }); }
   return o;
 }
-const view = id => { for (const v of ['login', 'list', 'kit']) $('#' + v).hidden = v !== id; $('#back').hidden = id !== 'kit'; $('#notes').hidden = $('#bar').hidden = id === 'login'; };
+const view = id => { for (const v of ['login', 'list', 'kit']) $('#' + v).hidden = v !== id; $('#back').hidden = id !== 'kit'; $('#notes').hidden = $('#bar').hidden = id === 'login'; $('#buy').hidden = true; document.body.dataset.v = id; };
 
 /* ---------- đăng nhập ---------- */
 function showLogin(msg) { st.me = null; $('#left').textContent = ''; view('login'); $('#loginErr').textContent = msg || ''; }
@@ -29,7 +29,8 @@ function tick() {
   if (!st.me) return;
   const m = Math.ceil((st.me.expires - st.skew - Date.now()) / 60000);
   if (m <= 0) return showLogin('Mã đã hết hạn. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.');
-  $('#left').textContent = `Đã xem giá ${st.me.seen}${st.me.max ? '/' + st.me.max : ''} xe · còn ` + (m > 90 ? Math.round(m / 60) + ' giờ' : m + ' phút');
+  $('#left').textContent = `Đã xem ${st.me.seen}${st.me.max ? '/' + st.me.max : ''} xe · còn ` + (m > 90 ? Math.round(m / 60) + ' giờ' : m + ' phút');
+  $('#meter').hidden = !st.me.max; if (st.me.max) $('#meter i').style.width = Math.min(100, st.me.seen / st.me.max * 100) + '%';
 }
 setInterval(tick, 30000);
 async function start() {
@@ -45,7 +46,9 @@ const natCmp = (a, b) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 
 function chips() {
   const gs = [...new Set(st.kits.flatMap(k => k.groups))].sort(natCmp);
   if (!gs.includes(st.group)) st.group = '';
-  $('#chips').innerHTML = ['', ...gs].map(g => `<button data-g="${esc(g)}" aria-pressed="${g === st.group}">${esc(g || 'Tất cả')}</button>`).join('');
+  // ảnh đại diện mỗi nhóm: xe đời mới nhất có ảnh
+  const pic = g => { const l = st.kits.filter(k => k.img && k.groups.includes(g)).sort((a, b) => (parseInt(b.doi) || 0) - (parseInt(a.doi) || 0)); return l[0] && l[0].img; };
+  $('#chips').innerHTML = ['', ...gs].map(g => { const p = g && pic(g), n = g ? st.kits.filter(k => k.groups.includes(g)).length : st.kits.length; return `<button data-g="${esc(g)}" aria-pressed="${g === st.group}">${g ? `<span class="gp">${p ? `<img src="/img/${p}t" alt="">` : ''}</span>` : ''}<b>${esc(g || 'Tất cả các xe')}</b><small>${n} bộ</small></button>`; }).join('');
 }
 const toResults = () => { const y = $('#count').getBoundingClientRect().top + scrollY - $('.find').offsetHeight - $('#bar').offsetHeight - 8; scrollTo(0, Math.max(0, y)); };
 function pick(g) { st.group = g; st.shown = PAGE; $$('#chips button').forEach(x => x.setAttribute('aria-pressed', x.dataset.g === g)); draw(); }
@@ -58,8 +61,8 @@ function draw() {
   const toks = strip($('#q').value).split(' ').filter(Boolean);
   const hit = st.kits.filter(k => (!st.group || k.groups.includes(st.group)) && toks.every(t => k.s.includes(t)));
   $('#picked').hidden = !st.group; $('#picked').innerHTML = `${esc(st.group)} <span aria-label="Bỏ chọn nhóm">✕</span>`;
-  $('#count').textContent = hit.length ? `${hit.length} bộ nhựa. Bấm vào xe để xem giá.` : st.kits.length ? 'Không thấy xe này. Thử gõ ngắn hơn, ví dụ “vision” hoặc “2021”, hoặc chọn “Tất cả”.' : 'Trang đang được cập nhật dữ liệu, vui lòng quay lại sau.';
-  $('#grid').innerHTML = hit.slice(0, st.shown).map(k => `<button class="card" data-id="${esc(k.id)}"><div class="pic">${k.img ? `<img loading="lazy" decoding="async" src="/img/${k.img}t" alt="">` : 'Chưa có ảnh'}</div><span>${esc(k.name)}</span></button>`).join('');
+  $('#count').textContent = hit.length ? `${hit.length} bộ nhựa${st.group ? ' ' + st.group : ''}` : st.kits.length ? 'Không thấy xe này. Thử gõ ngắn hơn, ví dụ “vision” hoặc “2021”, hoặc chọn “Tất cả”.' : 'Trang đang được cập nhật dữ liệu, vui lòng quay lại sau.';
+  $('#grid').innerHTML = hit.slice(0, st.shown).map(k => `<button class="card" data-id="${esc(k.id)}"><div class="pic">${k.img ? `<img loading="lazy" decoding="async" src="/img/${k.img}t" alt="">` : 'Chưa có ảnh'}</div><span>${esc(k.name)}</span><em>Xem giá</em></button>`).join('');
   $('#more').hidden = hit.length <= st.shown;
 }
 $('#grid').onclick = e => { const b = e.target.closest('.card'); if (b) { st.scroll = scrollY; location.hash = 'xe=' + encodeURIComponent(b.dataset.id); } };
@@ -78,7 +81,7 @@ async function openKit(id) {
   view('kit'); scrollTo(0, 0); $('#kit').innerHTML = `<p>Đang mở ${esc(base ? base.name : 'bộ nhựa')}…</p>`;
   let k;
   try { k = await api('kit?id=' + encodeURIComponent(id)); }
-  catch (e) { if (st.me) $('#kit').innerHTML = `<p>${esc(e.message)}</p>`; return; }
+  catch (e) { if (st.me) $('#kit').innerHTML = `<div class="stop"><p>${esc(e.message)}</p>${e.status === 429 ? `<a class="btn pri" href="https://zalo.me/${esc(st.me.zalo)}" target="_blank" rel="noopener">Nhắn Zalo Gia Khánh Motor</a>` : ''}</div>`; return; }
   if (st.me) { st.me.seen = k.seen; tick(); }
   if (location.hash !== '#xe=' + encodeURIComponent(id)) return;
   k.on = new Set(k.opts.filter(o => o.on).map(o => o.id)); k.pic = 0; k.seq = 0; st.kit = k;
@@ -86,11 +89,13 @@ async function openKit(id) {
   const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
   $('#kit').innerHTML = `<div><div class="pic big" id="bigPic"></div>${k.imgs.length > 1 ? `<div class="thumbs">${k.imgs.map((h, i) => `<button data-pic="${i}" aria-label="Ảnh ${i + 1}"><img src="/img/${h}t" alt=""></button>`).join('')}</div>` : ''}</div>
   <div><h1>${esc(k.name)}</h1><p class="sub">${esc([k.groups.join(', '), k.doi && 'Đời ' + k.doi].filter(Boolean).join(' · '))}</p>
-    <div class="price" aria-live="polite"><small>Giá tham khảo</small><b></b> <span></span><p></p></div>
-    ${k.opts.length ? `<section class="opts"><h2>Chọn đúng xe của bạn để giá chuẩn hơn</h2><p>Bỏ tích món bạn không cần hoặc không đúng phiên bản xe.</p>
+    ${k.opts.length ? `<section class="opts"><h2>Chọn đúng xe của bạn</h2><p>Bỏ tích món không cần hoặc không đúng phiên bản để giá chuẩn hơn.</p>
       ${k.fams.map((f, i) => `<div class="fam"><b>${esc(f.label)}</b><div>${f.choices.map((c, j) => `<button data-f="${i}" data-c="${j}">${esc(c.label)}</button>`).join('')}</div></div>`).join('')}
       <div>${k.opts.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.id)}"><span>${esc(o.name)}${o.qty > 1 ? ' × ' + o.qty : ''}<small>${esc([o.kind === 'rare' ? 'Ít dùng' : o.kind === 'trunk' ? 'Thùng đồ, ít khi thay' : 'Theo đời / phiên bản xe', o.note].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div></section>` : ''}
-    <div id="steps"><button id="copy" aria-label="Bước 1: copy tên và ảnh xe"><i>1</i>${ic('copy')}${ic('ok')}<span>Copy</span></button><div class="arrow">${ic('go')}</div>${st.me.zalo ? `<a id="zalo" href="https://zalo.me/${esc(st.me.zalo)}" target="_blank" rel="noopener" aria-label="Bước 2: mở Zalo Gia Khánh Motor và dán"><i>2</i>${ic('chat')}<span>Zalo</span></a>` : ''}</div></div>`;
+</div>`;
+  $('#buy').innerHTML = `<div class="price" aria-live="polite"><p></p><small>Giá tham khảo</small><b></b><span></span></div>
+    <div id="steps"><button id="copy" aria-label="Bước 1: copy tên xe"><i>1</i>${ic('copy')}${ic('ok')}<span>Copy</span></button><div class="arrow">${ic('go')}</div><a id="zalo" href="https://zalo.me/${esc(st.me.zalo)}" target="_blank" rel="noopener" aria-label="Bước 2: mở Zalo Gia Khánh Motor và dán"><i>2</i>${ic('chat')}<span>Zalo</span></a></div>`;
+  $('#buy').hidden = false;
   showPic(); paint(k.total, k.miss, k.n);
   $('#kit').onclick = e => {
     const p = e.target.closest('[data-pic]'), f = e.target.closest('[data-f]');
@@ -104,7 +109,7 @@ async function openKit(id) {
 }
 function showPic() {
   const k = st.kit, h = k.imgs[k.pic];
-  $('#bigPic').innerHTML = h ? `<img src="/img/${h}f" alt="${esc(k.name)}">` : 'Chưa có ảnh';
+  $('#bigPic').innerHTML = h ? `<img src="/img/${h}f" alt="${esc(k.name)}"><span class="wm" aria-hidden="true">GIA KHÁNH MOTOR<br>0398 478 910</span>` : 'Chưa có ảnh';
   $$('[data-pic]').forEach((b, i) => b.setAttribute('aria-pressed', i === k.pic));
 }
 const chosen = c => c.on.length > 0 && c.on.every(x => st.kit.on.has(x)) && !c.off.some(x => st.kit.on.has(x));
@@ -117,20 +122,20 @@ function marks() {
 /** Còn mục phiên bản chưa chọn thì giá đang cộng nhiều loại: nhắc khách chọn */
 const unpicked = () => st.kit.fams.filter(f => f.choices.filter(c => c.on.some(x => st.kit.on.has(x))).length > 1 && !f.choices.some(chosen));
 function paint(total, miss, n) {
-  const b = $('#kit .price'); b.classList.remove('wait');
+  const b = $('#buy .price'); b.classList.remove('wait');
   $('b', b).textContent = total > 0 ? money(total) : 'Nhắn Zalo để có giá';
   $('span', b).textContent = `khoảng ${n} chi tiết`;
   const up = total > 0 ? unpicked() : [];
-  $('p', b).textContent = [up.length && `Giá đang cộng nhiều loại (${up.map(f => f.choices.map(c => c.label).join(', ')).join('; ')}). Chọn đúng loại xe của bạn ở dưới.`, miss && total > 0 && `Chưa gồm ${miss} món đang cập nhật giá. Nhắn Zalo để có giá đủ bộ.`].filter(Boolean).join(' ');
+  $('p', b).textContent = [up.length && `Giá đang cộng nhiều loại (${up.map(f => f.choices.map(c => c.label).join(', ')).join('; ')}). Chọn đúng loại xe của bạn ở trên.`, miss && total > 0 && `Chưa gồm ${miss} món đang cập nhật giá. Nhắn Zalo để có giá đủ bộ.`].filter(Boolean).join(' ');
   marks();
 }
 let rt;
 function recalc() {
-  const k = st.kit, seq = ++k.seq; marks(); $('#kit .price').classList.add('wait');
+  const k = st.kit, seq = ++k.seq; marks(); $('#buy .price').classList.add('wait');
   clearTimeout(rt);
   rt = setTimeout(async () => {
     try { const r = await api('total', { id: k.id, v: k.v, on: [...k.on] }); if (st.kit === k && seq === k.seq) paint(r.total, r.miss, r.n); }
-    catch (e) { if (e.status === 409 && st.kit === k) { toast(e.message, 5000); return openKit(k.id); } if (st.kit === k && st.me) { $('#kit .price b').textContent = 'Chưa tính được giá'; toast(e.message); } }
+    catch (e) { if (e.status === 409 && st.kit === k) { toast(e.message, 5000); return openKit(k.id); } if (st.kit === k && st.me) { $('#buy .price b').textContent = 'Chưa tính được giá'; toast(e.message); } }
   }, 250);
 }
 
