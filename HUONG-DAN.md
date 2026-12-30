@@ -84,3 +84,10 @@ Trên máy của nhân viên: vào **⚙️ Cài đặt** → *Máy nhân viên*
 - Ảnh chụp cả xe nhận tốt nhất. Ảnh cận một chỗ vỡ thì nên xem cả 5 gợi ý; khi app hiện "chưa chắc lắm" thì nên dùng **Xem cả dòng**.
 - Ảnh HEIC của iPhone có thể không đọc được: mở ảnh trên Zalo, sao chép rồi dán lại.
 - Khi có bản nhận diện mới, app tự tải ngầm phần thay đổi lúc mở (nếu có mạng), không làm gián đoạn công việc.
+
+## Trang khách tự tra bộ nhựa (🌐)
+Khách mở `bonhuahonda.giakhanhmotor.com`, nhập mã bí mật và tự xem giá bán **tổng** của bộ nhựa. Trang này đặt trên mạng nên tắt máy khách vẫn xem được.
+- **Chỉ một máy chủ** được phát mã và đưa dữ liệu lên. Trên máy đó vào **⚙️ Cài đặt** → *Trang khách*, dán khóa kết nối rồi bấm **Kết nối máy chủ**. Các máy khác để trống, vẫn chạy như cũ.
+- **Phát mã:** bấm **🌐 Trang khách** → **🎫 Phát mã mới** → **📋 Chép link và mã gửi khách**, dán vào Zalo. Mã dùng được 12 giờ, trên 1 điện thoại. Khách đổi điện thoại hoặc đổi trình duyệt thì bấm **🔁 Cho đổi máy**; muốn chặn thì bấm **Khóa mã**.
+- **Cập nhật giá:** sau khi lấy bảng giá mới hoặc sửa bộ nhựa, bấm **⬆️ Cập nhật trang khách**. Mất mạng giữa chừng thì khách vẫn xem bản cũ.
+- Khách chỉ gạt được món ít dùng, thùng đồ và món theo phiên bản (125 / 150, đĩa / cơ, có tem / không tem). Giá vốn, mã phụ tùng và giá từng món không được gửi lên trang.
