@@ -25,7 +25,7 @@ const view = id => { for (const v of ['login', 'list', 'kit']) $('#' + v).hidden
 function showLogin(msg) { st.me = null; $('#left').textContent = ''; view('login'); $('#loginErr').textContent = msg || ''; }
 /** Mã hết lượt: về màn hình nhập mã, quên luôn xe đang mở để mã mới không tự mất 1 lượt */
 const over = () => st.me && st.me.max && st.me.seen >= st.me.max;
-function lock(msg) { st.kit = null; history.replaceState(null, '', location.pathname); $('#kit').innerHTML = ''; showLogin(msg || `Mã bảo mật này đã đạt giới hạn. Vui lòng nhắn Gia Khánh Motor để lấy mã mới.`); scrollTo(0, 0); }
+function lock(msg) { st.kit = null; history.replaceState(null, '', location.pathname); $('#kit').innerHTML = ''; showLogin(msg || `Mã bảo mật này đã đạt giới hạn`); scrollTo(0, 0); }
 const boxes = () => { const v = $('#code').value, on = document.activeElement === $('#code'); $$('.otp i').forEach((b, i) => { b.textContent = v[i] || ''; b.className = on && i === Math.min(v.length, 5) ? 'on' : ''; }); };
 $('#code').oninput = e => {
   // khách dán cả tin nhắn thì tự lấy đúng mã trong đó
