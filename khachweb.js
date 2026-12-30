@@ -26,13 +26,15 @@
   /** Tên món cho khách xem: bỏ mã màu *NHB25*, bỏ mã phụ tùng */
   function cleanName(s, code) {
     const lc = looseCode(code || '');
-    return String(s || '').replace(/\*[^*]*\*?/g, ' ').split(/\s+/).filter(t => {
+    return String(s || '').replace(/\*[^*]*\*?/g, ' ').replace(/([()])/g, ' $1 ').split(/\s+/).filter(t => {
       const l = looseCode(t), dig = (l.match(/\d/g) || []).length;
       if (/^\D*((19|20)\d\d\D*)+$/.test(t)) return true; // năm: 2021-2023
       if (l.length >= 7 && dig >= 3) return false;
       return !(l.length >= 5 && dig >= 2 && lc && (lc.includes(l) || l.includes(lc)));
-    }).join(' ').replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:/-]+|[\s,;:/-]+$/g, '').trim();
+    }).join(' ').replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\s+/g, ' ').replace(/^[\s,;:/-]+|[\s,;:/-]+$/g, '').trim();
   }
+  /** Ghi chú cho khách xem: bỏ chữ "ít dùng / không bán" (đã có nhãn riêng), "0 tem / o tem / ko tem" đọc là "không tem" */
+  const cleanNote = (s, code) => cleanName(String(s || '').normalize('NFC').replace(/(ít|không|ko|0)\s*(dùng|bán)|dùng mã|(mã )?thay thế(?= )/gi, ' ').replace(/(^|[\s(,])(0|o|ko)\s+tem/gi, '$1không tem').replace(/^[\s,(]+|[\s,]+$/g, '').replace(/^([^(]*)\)$/, '$1'), code);
   const sig = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
 
   /** Dữ liệu 1 bộ. Giá tổng ban đầu bằng đúng giá bán bộ mà máy nhân viên đang thấy (giá vốn × hệ số). */
@@ -46,7 +48,7 @@
       n++;
       if (!kind) { if (r.amount == null) miss++; else base += sell(r); return; }
       const id = 'o' + opts.length; optOf.set(r.p.id, id);
-      opts.push({ id, kind, name: cleanName(r.p.name, r.p.code) || cleanName(r.name, r.p.code) || 'Chi tiết khác', note: r.warn ? cleanName(r.warn.note, r.p.code) : '', qty: r.p.qty, on: !r.off, amt: sell(r) });
+      opts.push({ id, kind, name: cleanName(r.p.name, r.p.code) || cleanName(r.name, r.p.code) || 'Chi tiết khác', note: r.warn ? cleanNote(r.warn.note, r.p.code) : '', qty: r.p.qty, on: !r.off, amt: sell(r) });
     });
     const vers = c.notes.verList, ids = l => l.map(x => optOf.get(x)).filter(Boolean);
     const fams = [...new Set(vers.map(g => g.fam))].map(f => {

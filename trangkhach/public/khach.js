@@ -105,10 +105,13 @@ function marks() {
   $$('.opt').forEach(l => { const on = k.on.has($('input', l).value); $('input', l).checked = on; l.classList.toggle('off', !on); });
   $$('[data-f]').forEach(b => { const c = k.fams[+b.dataset.f].choices[+b.dataset.c]; b.setAttribute('aria-pressed', c.on.every(x => k.on.has(x)) && !c.off.some(x => k.on.has(x))); });
 }
+/** Còn mục phiên bản chưa chọn thì giá đang cộng nhiều loại: nhắc khách chọn */
+const unpicked = () => st.kit.fams.filter(f => f.choices.filter(c => c.on.some(x => st.kit.on.has(x))).length > 1 && !f.choices.some(c => c.on.every(x => st.kit.on.has(x)) && !c.off.some(x => st.kit.on.has(x))));
 function paint(total, miss) {
   const b = $('#kit .price'); b.classList.remove('wait');
   $('b', b).textContent = total > 0 ? money(total) : 'Nhắn Zalo để có giá';
-  $('p', b).textContent = miss && total > 0 ? `Chưa gồm ${miss} món đang cập nhật giá. Nhắn Zalo để có giá đủ bộ.` : '';
+  const up = total > 0 ? unpicked() : [];
+  $('p', b).textContent = [up.length && `Giá đang cộng nhiều loại (${up.map(f => f.choices.map(c => c.label).join(', ')).join('; ')}). Chọn đúng loại xe của bạn ở dưới.`, miss && total > 0 && `Chưa gồm ${miss} món đang cập nhật giá. Nhắn Zalo để có giá đủ bộ.`].filter(Boolean).join(' ');
   marks();
 }
 let rt;
