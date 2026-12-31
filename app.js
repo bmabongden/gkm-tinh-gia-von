@@ -28,7 +28,7 @@ function makeMatcher(q, minCodeTok = 1) {
     return toks.every((t, i) => h.includes(t) || (tc[i].length >= minCodeTok && tc[i] && lcs.some(c => c.includes(tc[i]))));
   };
 }
-const APP_VERSION = '4.3';
+const APP_VERSION = '4.4';
 const REPO = 'bmabongden/gkm-tinh-gia-von';
 const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(Number);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
@@ -899,7 +899,8 @@ function computeInvoice() {
     const profit = sellAmt != null && amount != null ? sellAmt - amount : null;
     if (profit != null) { profitAcc.v += profit; profitSell += sellAmt; } else profitSkip++;
     qty += l.qty;
-    return { i, l, it, cost, amount, status, sell, sellFrom, sellAmt, profit, name: l.name || (it && it.name) || '' };
+    const stock = (it ? stockOf(it.code) : null) ?? stockOf(l.code); // mã khớp gần đúng thì lấy tồn theo mã trong KiotViet
+    return { i, l, it, stock, cost, amount, status, sell, sellFrom, sellAmt, profit, name: l.name || (it && it.name) || '' };
   });
   return { rows, total, qty, miss, sellTotal, sellMiss, profit: profitAcc.v, profitSell, profitSkip };
 }
@@ -948,12 +949,16 @@ function renderInvoice() {
   $('#invNotice').innerHTML = noticeHtml(d, 'Hóa đơn');
   $('#invReset').classList.toggle('hide', !d.any);
 }
+/** Tồn hiện tại của 1 dòng hóa đơn. Không so với SL: hóa đơn đã xuất thì KiotViet đã trừ kho rồi */
+const invStockCell = v => v == null ? '<span class="muted" title="Không thấy mã này trong KiotViet">Không có</span>' : v === 0 ? '<span class="tag out">Hết</span>' : v < 0 ? `<span class="tag out" title="KiotViet đang âm kho">${fmtQ(v)}</span>` : `<b>${fmtQ(v)}</b>`;
 function drawInvTable(c) {
+  const st = loadStock();
+  $('#invStockInfo').innerHTML = st ? `📦 Cột <b>Tồn</b> là tồn kho KiotViet lúc <b>${fmtTime(st.at)}</b>. Muốn số mới nhất, bấm <b>🔄 Cập nhật KiotViet</b> ở trên cùng.` : '📦 Chưa có tồn kho. Bấm <b>Lấy bảng giá &amp; tồn kho KiotViet</b> ở trên cùng để hiện cột Tồn.';
   const m = makeMatcher($('#invSearch').value);
   const rows = c.rows.filter(r => (S.invFilter === 'all' || (S.invFilter === 'loss' ? r.profit != null && r.profit < 0 : (r.status === 'miss' || r.status === 'nocost' || r.status === 'manual')))
     && (!m || m(r.name, [r.l.code])));
   const added = new Set(diffLines(S.invoice.orig, S.invoice.lines).added.map(x => x.id));
-  $('#invTable').innerHTML = `<thead><tr><th class="n">#</th><th>Mã hàng</th><th>Tên hàng</th><th class="n">SL</th><th class="n">Giá vốn</th><th class="n">Giá bán</th><th class="n">Tiền vốn</th><th class="n">Tiền bán</th><th class="n">Chênh lệch</th><th></th><th></th></tr></thead>
+  $('#invTable').innerHTML = `<thead><tr><th class="n">#</th><th>Mã hàng</th><th>Tên hàng</th><th class="n">SL</th>${st ? '<th class="n" title="Tồn kho KiotViet hiện tại">Tồn</th>' : ''}<th class="n">Giá vốn</th><th class="n">Giá bán</th><th class="n">Tiền vốn</th><th class="n">Tiền bán</th><th class="n">Chênh lệch</th><th></th><th></th></tr></thead>
   <tbody>${rows.map(r => {
     const bad = r.status === 'miss' || r.status === 'nocost';
     const loss = r.profit != null && r.profit < 0;
@@ -962,6 +967,7 @@ function drawInvTable(c) {
       <td class="code">${esc(r.l.code)}${added.has(r.l.id) ? ' <span class="tag info">mới thêm</span>' : ''}${r.it && normCode(r.it.code) !== normCode(r.l.code) ? `<div class="small muted">≈ ${esc(r.it.code)}</div>` : ''}</td>
       <td>${esc(r.name)}</td>
       <td class="n"><input class="qty" data-q="${r.i}" value="${fmtQ(r.l.qty)}"></td>
+      ${st ? `<td class="n" style="white-space:nowrap">${invStockCell(r.stock)}</td>` : ''}
       <td class="n">${bad || r.status === 'manual' ? `<input class="cost" data-i="${r.i}" placeholder="gõ giá…" value="${r.l.manual != null ? fmt(r.l.manual) : ''}">` : fmt(r.cost)}</td>
       <td class="n">${r.sellFrom !== 'file' || r.l.sellManual ? `<input class="cost" data-s="${r.i}" placeholder="giá bán…" value="${r.sell != null ? fmt(r.sell) : ''}">${r.sellFrom === 'table' && !r.l.sellManual ? '<div class="small muted">theo bảng giá</div>' : ''}` : fmt(r.sell)}</td>
       <td class="n">${fmt(r.amount)}</td>
@@ -970,8 +976,8 @@ function drawInvTable(c) {
       <td style="white-space:nowrap">${loss ? '<span class="tag loss">Bán lỗ</span> ' : ''}${r.status === 'miss' ? '<span class="tag bad">Không có mã</span>' : r.status === 'nocost' ? '<span class="tag bad">Chưa có giá</span>' : r.status === 'manual' ? '<span class="tag warn">Giá tay</span>' : '<span class="tag ok">✓</span>'}</td>
       <td><button class="btn sm bad" data-del="${r.i}" title="Bớt món này">✕</button></td>
     </tr>`;
-  }).join('') || `<tr><td colspan="11" class="empty">${S.invFilter === 'miss' ? '🎉 Không có mã nào bị thiếu' : S.invFilter === 'loss' ? '🎉 Không có món nào bán lỗ' : 'Không có dòng phù hợp'}</td></tr>`}</tbody>
-  <tfoot><tr><td></td><td colspan="2">TỔNG CỘNG</td><td class="n">${fmtQ(c.qty)}</td><td></td><td></td><td class="n">${fmt(c.total)}</td><td class="n">${fmt(c.sellTotal)}</td><td class="n" style="color:${c.profit >= 0 ? 'var(--ok)' : 'var(--bad)'}">${(c.profit >= 0 ? '+' : '') + fmt(c.profit)}</td><td></td><td></td></tr></tfoot>`;
+  }).join('') || `<tr><td colspan="${st ? 12 : 11}" class="empty">${S.invFilter === 'miss' ? '🎉 Không có mã nào bị thiếu' : S.invFilter === 'loss' ? '🎉 Không có món nào bán lỗ' : 'Không có dòng phù hợp'}</td></tr>`}</tbody>
+  <tfoot><tr><td></td><td colspan="2">TỔNG CỘNG</td><td class="n">${fmtQ(c.qty)}</td>${st ? '<td></td>' : ''}<td></td><td></td><td class="n">${fmt(c.total)}</td><td class="n">${fmt(c.sellTotal)}</td><td class="n" style="color:${c.profit >= 0 ? 'var(--ok)' : 'var(--bad)'}">${(c.profit >= 0 ? '+' : '') + fmt(c.profit)}</td><td></td><td></td></tr></tfoot>`;
   $$('#invTable input.cost[data-i]').forEach(inp => inp.onchange = () => {
     S.invoice.lines[+inp.dataset.i].manual = parseNum(inp.value); saveInvoice(); renderInvoice();
   });
@@ -987,18 +993,18 @@ function drawInvTable(c) {
   });
 }
 function exportInvoice() {
-  const c = computeInvoice();
-  const head = ['STT', 'Mã hàng', 'Tên hàng', 'Số lượng', 'Giá vốn', 'Giá bán', 'Tiền vốn', 'Tiền bán', 'Chênh lệch', 'Ghi chú'];
+  const c = computeInvoice(), st = loadStock();
+  const head = ['STT', 'Mã hàng', 'Tên hàng', 'Số lượng', 'Giá vốn', 'Giá bán', 'Tiền vốn', 'Tiền bán', 'Chênh lệch', 'Ghi chú', ...(st ? [`Tồn KiotViet (${fmtTime(st.at)})`] : [])];
   const added = new Set(diffLines(S.invoice.orig, S.invoice.lines).added.map(x => x.id));
   const data = [head, ...c.rows.map(r => [r.i + 1, r.l.code, r.name, r.l.qty, r.cost, r.sell, r.amount, r.sellAmt, r.profit,
-  [r.status === 'miss' ? 'Không có mã trong bảng giá' : r.status === 'nocost' ? 'Chưa có giá vốn' : r.status === 'manual' ? 'Giá vốn nhập tay' : '', added.has(r.l.id) ? 'Mới thêm' : ''].filter(Boolean).join('; ')])];
+  [r.status === 'miss' ? 'Không có mã trong bảng giá' : r.status === 'nocost' ? 'Chưa có giá vốn' : r.status === 'manual' ? 'Giá vốn nhập tay' : '', added.has(r.l.id) ? 'Mới thêm' : ''].filter(Boolean).join('; '), ...(st ? [r.stock == null ? 'Không có' : r.stock] : [])])];
   data.push([], ['', 'TỔNG CỘNG', '', c.qty, '', '', c.total, c.sellTotal, c.profit]);
   const cfg = sellCfg('inv'), sp = sellPrice(c.total, cfg);
   if (sp != null) data.push(['', `GIÁ BÁN THEO CÔNG THỨC (giá vốn ${OP_LABEL[cfg.op]} ${cfg.val})`, '', '', '', '', sp]);
   const notes = noticeText(diffLines(S.invoice.orig, S.invoice.lines), 'Hóa đơn');
   if (notes.length) { data.push([]); notes.forEach(n => data.push(['', n])); }
   const ws = XLSX.utils.aoa_to_sheet(data);
-  ws['!cols'] = [{ wch: 5 }, { wch: 20 }, { wch: 40 }, { wch: 9 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 26 }];
+  ws['!cols'] = [{ wch: 5 }, { wch: 20 }, { wch: 40 }, { wch: 9 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 26 }, { wch: 26 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Gia von');
   XLSX.writeFile(wb, 'GiaVon_' + S.invoice.fileName.replace(/\.[^.]+$/, '') + '.xlsx');
@@ -1925,7 +1931,7 @@ async function loadStockFile(file) {
       // cùng file đó có Giá vốn, Giá bán, Tên hàng: thay luôn bảng giá hóa đơn đang dùng
       let np = null;
       try { busy('Đang cập nhật bảng giá…'); np = await importPrices(file, defaultPriceId('inv'), 'inv', { wb: r, auto: true }); } catch (e) { console.error(e); } finally { busy(null); }
-      renderStockBtn();
+      renderStockBtn(); renderInvoice();
       if (S.kitView) renderKitDetail(); else renderKits();
       return toast(`Đã cập nhật từ KiotViet: tồn kho ${n.toLocaleString('vi-VN')} mã${np ? ` và bảng giá ${np.toLocaleString('vi-VN')} sản phẩm` : ' (bảng giá chưa cập nhật được: file thiếu cột Giá vốn)'}. File xuất lúc ${fmtTime(STOCK.at)}.`, np ? 'ok' : 'bad', 6000);
     }
